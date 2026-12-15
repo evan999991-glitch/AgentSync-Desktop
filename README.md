@@ -13,6 +13,16 @@
 
 [下载页](https://evan999991-glitch.github.io/AgentSync-Desktop/) · [下载 Windows ZIP](https://github.com/evan999991-glitch/AgentSync-Desktop/releases/latest) · [完整使用手册](GUIDE.md) · [评分与反馈](https://github.com/evan999991-glitch/AgentSync-Desktop/issues/new?template=rating.yml) · [报告问题](https://github.com/evan999991-glitch/AgentSync-Desktop/issues/new?template=bug.yml)
 
+## 截图
+
+| 电脑 A：选项目，点 Go | 电脑 B：解密后看到文件和交接说明 |
+| --- | --- |
+| ![发送项目：左侧导航、文件清单和 Go 按钮](assets/send.png) | ![接收项目：已解密的项目、交接说明和保存按钮](assets/receive.png) |
+
+![AgentSync 下载页：Windows 电脑 A ⇄ B，接着做](assets/site.png)
+
+截图使用内置的 Sky Notes 示例，没有真实项目数据。
+
 ## 一分钟上手
 
 1. **两台电脑都准备好。** 在电脑 A 和电脑 B 上都解压 `AgentSync-v0.3.0-Windows-x64.zip`，双击 **AgentSync.exe**。保留控制台窗口，浏览器会打开本机网页。没打开时复制窗口里的 `http://127.0.0.1:…` 地址。
