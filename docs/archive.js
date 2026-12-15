@@ -32,9 +32,11 @@ export function verifyPaths(paths) {
     }
   }
 }
+export const validProjectId = value => typeof value==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
 function validate(info, count) {
   const txt=(v,n)=>typeof v==='string' && v.length<=n
   assert(info && txt(info.name,100) && info.name.trim() && !/[\x00-\x1f]/.test(info.name))
+  assert(!Object.hasOwn(info,'project') || validProjectId(info.project))
   assert(info.mode==='personal' || info.mode==='team')
   assert(txt(info.note,limits.note) && txt(info.chat,limits.chat))
   assert(info.mode!=='team' || info.chat==='', '团队包不能包含会话记录。')
@@ -64,8 +66,9 @@ function u32(n) {
 }
 // Share the validated snapshot format with the local restore endpoint. A snapshot
 // is plaintext: only an explicit restore may send it over the loopback connection.
-export function snapshot({name,mode,note='',chat='',source='none',files=[],created=new Date().toISOString()}) {
+export function snapshot({name,mode,note='',chat='',source='none',files=[],created=new Date().toISOString(),project}) {
   const info={name,mode,note,chat,source,created,files:files.map(f=>({path:f.path,size:f.data.size??f.data.byteLength}))}
+  if(project!==undefined)info.project=project
   validate(info,info.files.reduce((sum,f)=>sum+f.size,0))
   const json=enc.encode(JSON.stringify(info))
   assert(json.length<=limits.meta,'说明和文件名过长，请分批导出。')

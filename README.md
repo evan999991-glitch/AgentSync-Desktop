@@ -2,14 +2,14 @@
 
 **在两台 Windows 电脑之间来回交接项目：电脑 A ⇄ 电脑 B，笔记本 ⇄ 台式机。**
 
-电脑 A 选一个项目，写下做到哪一步，点 Go 生成加密交接包。电脑 B 接收、解密、保存成新项目，继续改。改完在电脑 B 选刚恢复的项目再点 Go，电脑 A 接收即可。两台电脑角色随时互换。
+电脑 A 选一个项目，写下做到哪一步，点 Go 生成加密交接包。电脑 B 接收、解密、保存成项目，继续改。改完在电脑 B 选这个项目再点 Go，电脑 A 接收后，A 上原来那个项目直接更新到最新版本。两台电脑角色随时互换。
 
-- **不是实时同步。** 每次点 Go 都是一份独立快照，需要在另一台电脑手动接收。
-- **不会覆盖。** 接收总是新建目录，同名自动编号，原来的文件保留不动。合并改动请用 Git。
+- **不是实时同步。** 每次改完手动点 Go 发一次，在另一台电脑手动接收。
+- **同一个项目直接更新到最新版本。** 第一次接收新建目录；之后再收到同一个项目，就在原目录里换成新版本：改过的文件被替换，对方删掉的文件这边也删除，`.git`、依赖目录等没传过的文件不动。被替换或删除的旧文件自动备份到 `%USERPROFILE%\AgentSync\Backups\`。比上次收到的还旧的包会被拒绝。两台电脑同时改同一个文件时，后收到的版本会替换前一个，旧的在备份里，不会自动合并。
 - **Codex 与 Claude Code 只是兼容功能。** 接收后可以登记到 Codex 桌面版，或仅保存文件交给 Claude Code。交接说明写在项目内的 `.agentsync/HANDOFF.md`。
 - **全部在本机加密。** AES-256-GCM，口令只在浏览器里使用。没有服务器、账号或上传。
 
-> v0.3.0 · Windows x64 桌面版 · 未签名 · 无需安装 Node.js · macOS 仅能从源码运行，尚未实测
+> v0.3.1 · Windows x64 桌面版 · 未签名 · 无需安装 Node.js · macOS 仅能从源码运行，尚未实测
 
 [下载页](https://evan999991-glitch.github.io/AgentSync-Desktop/) · [下载 Windows ZIP](https://github.com/evan999991-glitch/AgentSync-Desktop/releases/latest) · [完整使用手册](GUIDE.md) · [评分与反馈](https://github.com/evan999991-glitch/AgentSync-Desktop/issues/new?template=rating.yml) · [报告问题](https://github.com/evan999991-glitch/AgentSync-Desktop/issues/new?template=bug.yml)
 
@@ -25,12 +25,12 @@
 
 ## 一分钟上手
 
-1. **两台电脑都准备好。** 在电脑 A 和电脑 B 上都解压 `AgentSync-v0.3.0-Windows-x64.zip`，双击 **AgentSync.exe**。保留控制台窗口，浏览器会打开本机网页。没打开时复制窗口里的 `http://127.0.0.1:…` 地址。
+1. **两台电脑都准备好。** 在电脑 A 和电脑 B 上都解压 `AgentSync-v0.3.1-Windows-x64.zip`，双击 **AgentSync.exe**。保留控制台窗口，浏览器会打开本机网页。没打开时复制窗口里的 `http://127.0.0.1:…` 地址。
 2. **先体验。** 点「试用示例 → Go」，在本页加密、解密天气卡片示例。不授权、不读文件、不写网盘。
 3. **电脑 A 发送。** 点「允许并选择」，搜索本机项目，或「手动添加」文件夹。点「查看文件」排除不需要的内容，在「更多选项」写说明。点 **Go**，**立即把口令单独保存到密码管理器**。
 4. **把交接包带到电脑 B。** 个人模式识别到唯一的 Google Drive 目录时自动写入 `AgentSync\Personal`，等同步完成。没有 Drive 时下载 `.agsync`，用 U 盘、局域网共享或其他方式传过去。
 5. **电脑 B 接收。** 点「接收项目 → 允许并查找」，或手动选择 `.agsync`。输入口令，点「解密并预览」，核对后点 **保存并加入 Codex** 或「其他保存方式 → 仅保存文件」。
-6. **改完发回电脑 A。** 在电脑 B 继续改，回到「发送项目」，选刚才恢复的新项目（位于 `%USERPROFILE%\AgentSync\Projects\`）点 Go。电脑 A 照第 5 步接收，得到又一个新目录。
+6. **改完发回电脑 A。** 在电脑 B 继续改，回到「发送项目」，选这个项目（第一次收到时保存在 `%USERPROFILE%\AgentSync\Projects\`）点 Go。电脑 A 照第 5 步接收，A 上原来的项目直接更新到最新版本，旧文件在 `AgentSync\Backups` 里。
 
 | 入口 | 如何打开 | 能力 |
 | --- | --- | --- |
@@ -42,11 +42,11 @@
 
 左侧导航可切换「发送项目」「接收项目」，右上角「界面动效」开关可暂停动画，系统开启“减少动态效果”时自动暂停。缺少 WebGL 2 时显示静态标志，收发不受影响。
 
-自动保存成功后，两台电脑可以用八位交接编号核对同一个包。编号取自文件名，不能代替解密口令。
+交接包文件名带项目名和发送时间，例如 `AgentSync-天气小站-20261215-2130-1a2b3c4d.agsync`，接收列表显示「天气小站 · 12-15 21:30 发出 · 1A2B」，和发出那台电脑上显示的对照即可。文件名是明文，内容和口令仍然加密。
 
 ## 电脑 B 会自动出现项目吗？
 
-在电脑 A 点 Go 后，Drive 同步的只是加密包。电脑 B 需要口令解密、确认导入。这两步不会要求你寻找项目目录。每次接收都是独立快照，不会跟随原电脑后续的修改，也不会恢复原来的聊天窗口。两台电脑同时改了同一个项目时，AgentSync 不会自动合并，请用 Git 分支或手动比较。
+在电脑 A 点 Go 后，Drive 同步的只是加密包。电脑 B 需要口令解密、确认导入。这两步不会要求你寻找项目目录。收到同一个项目时直接更新原目录，被替换的旧文件自动备份。不会恢复原来的聊天窗口：在 Codex 或 Claude Code 新开对话，发「先读 .agentsync/HANDOFF.md，再接着做。」两台电脑同时改了同一个文件时，后收到的版本替换前一个，不会自动合并，需要时从备份里找回。
 
 - **保存并加入 Codex** 会在文件写入成功后尝试登记本机项目。程序只使用已安装的桌面版组件，不会安装或登录 Codex。使用实验性 `project/create` 和 `project/read`，再在默认项目库中核对名称和路径。已在 Windows 桌面组件 0.177.4 的隔离测试库验证。不同版本可用性和已经打开的侧栏刷新时机可能不同。
 - **侧栏没有刷新** 时重开 Codex，或点击「在 Codex 中打开」。按钮通过 [Codex 桌面深层链接](https://learn.chatgpt.com/docs/app/commands#deep-links) 指向本机目录，不发送提示词。未安装兼容版本、未初始化项目库、使用自定义配置或无法确认登记时，文件仍然保留。复制路径并在 Codex 按 Ctrl+O 或 ⌘O 打开文件夹。首次打开时请自行核验信任提示。
@@ -66,7 +66,7 @@
 
 团队成员使用各自的 Google 账号。建一个专用的 [Google Drive 文件夹](https://support.google.com/drive/answer/7166529?hl=zh-Hans)，只邀请需要的人。只取件时用查看者并允许下载，需要回传时再使用编辑者。文件占用其所有者的配额。不要把口令放进该文件夹。移除成员后，为后续交接更换口令。已下载的文件无法远程撤回。
 
-两个人并行开发时，将版本历史、分支、评审和合并留给 Git。可只打包交接说明，写上仓库、分支、提交号、测试和待办。恢复时把快照与已有目录比较，避免覆盖同事的改动。
+两个人并行开发时，将版本历史、分支、评审和合并留给 Git。可只打包交接说明，写上仓库、分支、提交号、测试和待办。收到同一个项目会直接更新原目录，重要改动请先提交到 Git；被替换的文件在 `AgentSync\Backups` 里。
 
 ## 读入对话
 
@@ -78,7 +78,7 @@
 
 - 本机程序只监听 IPv4 回环地址。每页独立授权，接口闲置约一小时后需刷新重选。只在可信电脑上运行，使用结束请关闭程序。网页无需 Google 登录，不调用模型或云存储 API。
 - 允许后读取本机用户目录下的 `.codex` 项目索引，优先使用 SQLite 的项目表，必要时回退到全局状态文件，并补充配置和已恢复的项目路径。忽略启动器设置的 `CODEX_HOME`。不枚举历史会话。目录可能失效，初始列表最多 400 项。选择项目只获取文件清单，点 Go 才按勾选读取项目文件内容。
-- 收件查找和项目列表分开授权。仅在点击「允许并查找」后，检查唯一匹配的 Drive 下 `AgentSync/Personal/` 内符合命名规则的交接包，最多 1,000 个。显示的编号来自文件名，仅用于比对。选中并点击解密时才读取包体。没有同步完成、手动改名或目标在其他位置时，可手动选包。
+- 收件查找和项目列表分开授权。仅在点击「允许并查找」后，检查唯一匹配的 Drive 下 `AgentSync/Personal/` 内符合命名规则的交接包，最多 1,000 个。列表显示文件名里的项目名和发送时间，仅用于比对。选中并点击解密时才读取包体。没有同步完成、手动改名或目标在其他位置时，可手动选包。
 - 口令留在浏览器中。发往 Drive 的保存接口只接收密文。解密预览后选择本机保存时，浏览器通过回环地址把明文发送给本机程序，再由程序写入项目和交接说明。明文文件夹请自行保管，留意系统备份设置。关闭页面不会删除这些文件。再次从项目清单发送时，自动跳过生成的 `.agentsync/` 交接说明目录。
 - Codex 登记使用独立的临时主目录、内存凭据模式及默认桌面项目库所在的 SQLite 目录。只请求项目创建和读取，不发起对话、不自动信任文件夹、不执行项目代码。接口和数据库布局可能随桌面版更新而改变。
 - 每个交接包采用 Web Crypto 的 PBKDF2-HMAC-SHA-256，600,000 次迭代，随机 16 字节盐，AES-256-GCM 和随机 12 字节 IV。文件名、说明和内容一同加密。默认外部文件名可见个人或团队模式，文件大小与时间仍可能暴露。没有找回口令的后台。
@@ -115,6 +115,6 @@ AgentSync 源码以 [MIT License](LICENSE) 开源，欢迎使用、修改和分�
 
 ## English
 
-AgentSync moves a project back and forth between two Windows PCs (laptop ⇄ desktop). PC A packs an encrypted snapshot with a handoff note; PC B decrypts it into a new folder, keeps working, then selects the restored project and sends it back to PC A. It is not live sync: every send is a separate snapshot and every restore creates a new folder, so nothing is overwritten or merged. Use Git for history and merging.
+AgentSync moves a project back and forth between two Windows PCs (laptop ⇄ desktop). PC A packs an encrypted snapshot with a handoff note; PC B decrypts it into a folder (new on the first receive), keeps working, then selects the project and sends it back. When a PC receives a project it already has, it updates that folder in place to the newest version: changed files are replaced, files deleted on the other PC are removed, and files that were never sent (.git, dependencies) are left alone. Replaced and removed files are backed up to `%USERPROFILE%\AgentSync\Backups`, and a package older than the last one received is refused. It is not live sync and it does not merge; use Git for history and merging.
 
 Codex and Claude Code support is optional: restored projects can be registered with the installed Codex desktop app (experimental interface) or saved as plain files for Claude Code, with the note in `.agentsync/HANDOFF.md`. Encryption (PBKDF2-SHA-256 + AES-256-GCM) runs locally in the browser; there is no hosted service or account. The Windows x64 build is unsigned and bundles Node.js 26.3.1. macOS can run from source with `npm start` but has not been tested.

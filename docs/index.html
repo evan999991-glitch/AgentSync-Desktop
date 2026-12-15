@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<title>AgentSync v0.3.0 · 两台 Windows 电脑之间互传项目</title>
+<title>AgentSync v0.3.1 · 两台 Windows 电脑之间互传项目</title>
 <link rel="icon" href="emblem.svg">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="projects.css">
@@ -122,8 +122,8 @@
 <p class="tip">实际换机时，在另一台电脑打开「接收项目」，用口令解密，点「保存并加入 Codex」即可。</p>
 </div>
 <div id="receipt" hidden>
-<div class="line"><strong>交接编号</strong><code id="receiptCode"></code></div>
-<p>同步完成后，在另一台电脑点「接收项目 → 允许并查找」，核对编号并输入口令。</p>
+<div class="line"><strong>交接包</strong><code id="receiptCode"></code></div>
+<p>同步完成后，在另一台电脑点「接收项目 → 允许并查找」，核对项目名和发送时间，输入口令。</p>
 </div>
 <button class="primary" id="save">保存加密包</button><button class="link full" id="fallback">改用浏览器下载</button></div>
 <div class="feedback" id="status" role="status"></div>
@@ -164,7 +164,7 @@
 </section>
 <aside class="panel" id="continuePanel" hidden>
 <div id="install" hidden>
-<p class="tip">保存到主目录下的 AgentSync / Projects。同名项目自动编号，不会覆盖原文件。</p>
+<p class="tip">第一次收到会新建到主目录下的 AgentSync / Projects。本机已有这个项目时，直接更新到最新版本，被替换的旧文件自动备份。</p>
 <button class="primary" id="addCodex"><i data-icon="folder"></i>保存并加入 Codex</button>
 <p class="tip">通过本机 Codex 的实验性接口添加项目，不会运行代码。</p>
 </div>
@@ -175,7 +175,8 @@
 <button class="link" id="copyPath">复制文件夹路径</button>
 <a class="primary" id="openCodex" rel="noreferrer">在 Codex 中打开</a>
 <p class="tip" id="openHint"></p>
-<p class="tip">需要交接背景时，请让 Codex 或 Claude Code 阅读项目中的 .agentsync/HANDOFF.md。</p>
+<p class="tip">在 Codex 或 Claude Code 里新开对话，发这句：<code id="handoffPrompt">先读 .agentsync/HANDOFF.md，再接着做。</code></p>
+<button class="link" id="copyPrompt">复制这句话</button>
 </div>
 <details id="alternatives"><summary>其他保存方式</summary>
 <button class="outline full" id="onlyFiles">仅保存文件，供 Claude Code 等工具使用</button>
@@ -184,7 +185,7 @@
 <button id="forget" class="link full">清除解密内容并返回</button></aside>
 </div>
 </main>
-<footer class="wrap"><span><i data-icon="shield"></i>本机处理 · AES-256-GCM 加密</span><span>AgentSync &nbsp; / &nbsp; v0.3.0</span></footer>
+<footer class="wrap"><span><i data-icon="shield"></i>本机处理 · AES-256-GCM 加密</span><span>AgentSync &nbsp; / &nbsp; v0.3.1</span></footer>
 <dialog id="library" aria-labelledby="libraryTitle">
 <div class="line"><h2 id="libraryTitle">选择 Codex 项目</h2><button aria-label="关闭项目列表" id="dismiss"><i data-icon="x"></i></button></div>
 <input id="projectSearch" type="search" placeholder="搜索项目名称或路径" aria-label="搜索项目名称或路径" autocomplete="off" autofocus>
@@ -194,14 +195,14 @@
 <dialog id="modal" aria-labelledby="modalTitle"><div class="line"><h2 id="modalTitle"></h2><button aria-label="关闭" id="close"><i data-icon="x"></i></button></div>
 <div id="help" hidden>
 <h3>先试一下</h3><p>点「试用示例 → Go」，在本页体验发送和接收。无需授权、填写口令或选文件夹。右上角的波形按钮可以暂停动效。</p>
-<h3>两台电脑怎么来回传？</h3><p>笔记本、台式机都运行同一个 AgentSync。电脑 A 发送，电脑 B 接收并继续改。改完在 B 上选刚恢复的新项目点 Go，再在 A 上接收。每次都是一份新快照，不是实时同步。接收总是新建目录，不会覆盖或合并原来的文件。</p>
+<h3>两台电脑怎么来回传？</h3><p>笔记本、台式机都运行同一个 AgentSync。电脑 A 发送，电脑 B 接收并继续改。改完在 B 上选这个项目点 Go，再在 A 上接收。同一个项目会直接更新到最新版本：改过的文件被替换，B 上删掉的文件在 A 上也删除，其他文件（例如 .git、依赖目录）不动。被替换或删除的旧文件自动备份到 AgentSync / Backups。不是实时同步，每次改完手动发一次；比上次收到的还旧的包会被拒绝。</p>
 <h3>电脑 A 怎么发？</h3><p>点「允许并选择」，搜索项目，核对文件和保存位置，点 Go。没有找到项目时，选「手动添加」。口令会自动生成，请立即单独保存，遗失无法找回。</p>
 <p>识别到唯一的 Drive 目录时，个人模式下选中的本机项目会自动保存到 AgentSync / Personal。请在 Drive 客户端确认同步进度。没有 Drive 时，把下载的 .agsync 文件传到另一台电脑。</p>
-<h3>电脑 B 怎么接收？</h3><p>点「接收项目 → 允许并查找」，核对编号，或手动选择交接包。输入口令，解密检查后点「保存并加入 Codex」。文件会保存在用户主目录下的 AgentSync / Projects，重名时自动编号。</p>
+<h3>电脑 B 怎么接收？</h3><p>点「接收项目 → 允许并查找」，核对项目名和发送时间，或手动选择交接包。输入口令，解密检查后点「保存并加入 Codex」。第一次收到会保存到用户主目录下的 AgentSync / Projects，之后再收到同一个项目会直接更新它。</p>
 <p>侧栏没有刷新时点「在 Codex 中打开」，或重开 Codex。用 Claude Code 时，请选「其他保存方式 → 仅保存文件」。独立 HTML 版支持手动添加、解密和导出 ZIP。</p>
 <h3>想带上进度或交给队友？</h3><p>在「更多选项」里写说明、改名称或设置口令。个人模式可导入 Codex 或 Claude Code 的 JSONL，逐条勾选对话。接收后让 AI 先读 .agentsync/HANDOFF.md。</p>
 <p>点「团队与设置 → 团队协作」，逐项勾选文件。团队包不含对话。只向指定的人分享加密包，口令通过其他安全渠道单独发送。</p>
-<h3>请留意</h3><p>本机版授权后列出项目，点 Go 才读取所选项目文件。分享前请自行检查敏感内容。每次发送都是一份快照，不会自动更新或还原聊天窗口。关闭页面会丢失未保存的内容。</p>
+<h3>请留意</h3><p>本机版授权后列出项目，点 Go 才读取所选项目文件。分享前请自行检查敏感内容。收到同一个项目会直接更新到最新版本，旧文件自动备份；不会还原聊天窗口。关闭页面会丢失未保存的内容。</p>
 <h3>使用手册与反馈</h3><p><a id="manualLink" target="_blank" rel="noopener noreferrer">查看完整手册</a> · <a id="feedbackLink" target="_blank" rel="noopener noreferrer">给桌面版评分</a> · <a id="bugLink" target="_blank" rel="noopener noreferrer">报告问题</a></p>
 <p>链接在 GitHub 打开，评分与留言会公开。请勿提交口令、交接包、文件路径或聊天记录。</p></div>
 <div id="chooser" hidden><p class="tip" id="chooseHint"></p><div class="line"><input type="search" placeholder="筛选…" id="search"><button class="link" id="none">取消全选</button></div>

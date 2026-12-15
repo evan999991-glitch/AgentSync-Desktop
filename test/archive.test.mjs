@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {seal,unseal,excluded,limits,zipForDownload,verifyPaths,contextText} from '../docs/archive.js'
+import {seal,unseal,snapshot,parseSnapshot,excluded,limits,zipForDownload,verifyPaths,contextText} from '../docs/archive.js'
 
 const pw='synthetic test passphrase for v1'
 const photo=Uint8Array.of(0,1,2,10,64,127,128,255)
@@ -17,6 +17,17 @@ test('UTF-8 paths, binary, zero bytes and selected conversation round trip', asy
  assert.ok(contextText(result).includes('Claude Code'))
  assert.ok(contextText(result).includes(demo.chat))
  assert.equal((await encrypted.text()).includes('Visible summary'),false)
+})
+test('optional project ID survives encryption, invalid IDs fail both serialization and parsing',async()=>{
+ const project='4170177f-583e-47db-a0fa-71bca02cec0e'
+ const result=await unseal(await seal({...demo,project},pw),pw)
+ assert.equal(result.project,project)
+ assert.equal(Object.hasOwn(parseSnapshot(new Uint8Array(await snapshot(demo).arrayBuffer())),'project'),false)
+ for(const id of [project.toUpperCase(),project+'0','',null,[project],123,'../secret'])
+   assert.throws(()=>snapshot({...demo,project:id}))
+ const bytes=Buffer.from(await snapshot(result).arrayBuffer())
+ bytes[bytes.indexOf(project)]=90
+ assert.throws(()=>parseSnapshot(bytes))
 })
 test('randomized sealing, wrong key and tampering',async()=>{
  const a=await seal(demo,pw), b=await seal(demo,pw)

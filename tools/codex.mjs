@@ -72,7 +72,7 @@ export async function createCodexProject({binary,catalog,root,tempRoot=os.tmpdir
           }
         }catch{stop()}
       })
-      send('initialize',{clientInfo:{name:'agentsync',version:'0.3.0'},capabilities:{experimentalApi:true}},1)
+      send('initialize',{clientInfo:{name:'agentsync',version:'0.3.1'},capabilities:{experimentalApi:true}},1)
     })
   }finally{
     await fs.rm(scratch,{recursive:true,force:true,maxRetries:3}).catch(()=>{})

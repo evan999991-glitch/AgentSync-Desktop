@@ -4,15 +4,16 @@ import { constants } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
-import { excluded, limits, verifyPaths } from '../docs/archive.js'
+import { excluded, limits, verifyPaths, validProjectId } from '../docs/archive.js'
 
 const exec = promisify(execFile)
 export class ProjectError extends Error {}
 const fail = reason => { throw new ProjectError(reason) }
-const normalized = value => process.platform==='win32' ? value.toLowerCase() : value
+export const normalized = value => process.platform==='win32' ? value.toLowerCase() : value
 const isUnder = (root,dir) => {
   const r=path.relative(root,dir)
   return r!=='' && r!=='..' && !r.startsWith('..'+path.sep) && !path.isAbsolute(r)
@@ -23,17 +24,98 @@ export const safeDir = async p=>{
   const st=await getStat(p)
   return Boolean(st?.isDirectory()&&!st.isSymbolicLink()&&samePath(await fs.realpath(p),p))
 }
-function cleanDirectory(value,home,codexHome){
+export function folderName(name,max=60){
+  const clean=Array.from(name.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} ._()+#-]/gu,' ')).slice(0,max).join('').replace(/^[. ]+|[. ]+$/g,'')
+  return !clean||excluded(clean)?'Project':clean
+}
+export async function ensureDirectory(dir){
+  let created=true
+  try{await fs.mkdir(dir,{mode:0o700})}catch(e){if(e.code!=='EEXIST')throw e;created=false}
+  if(!await safeDir(dir))fail('保存目录无效或包含链接，请改用 ZIP。')
+  return created
+}
+export async function atomicWrite(file,data,mode=0o600,check){
+  const tmp=path.join(path.dirname(file),'.agentsync-'+randomUUID()+'.tmp')
+  const handle=await fs.open(tmp,'wx',mode)
+  try{
+    try{await handle.writeFile(data)}finally{await handle.close()}
+    if(check)await check()
+    await fs.rename(tmp,file)
+  }catch(e){
+    if(await safeDir(path.dirname(file)).catch(()=>false))await fs.unlink(tmp).catch(()=>{})
+    throw e
+  }
+}
+export const sha256=data=>createHash('sha256').update(data).digest('hex')
+export const reservedPath=p=>/^\.agentsync(?:\/|$)/i.test(p)
+
+function validLink({id,root,name,manifest,lastIncoming,updated}){
+  const date=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))
+  if(!validProjectId(id)||typeof root!=='string'||!path.isAbsolute(root)||typeof name!=='string'||
+    !date(updated)||!(lastIncoming===null||date(lastIncoming))||
+    !manifest||Array.isArray(manifest)||typeof manifest!=='object')return false
+  const paths=Object.keys(manifest)
+  if(paths.length>limits.files||paths.some(reservedPath))return false
+  verifyPaths(paths)
+  return Object.values(manifest).every(v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v))
+}
+async function loadLinks(dir){
+  if(!await safeDir(dir).catch(()=>false))return []
+  const file=path.join(dir,'links.json')
+  try{
+    const st=await fs.lstat(file)
+    if(!st.isFile()||st.nlink!==1)throw Error()
+    const {version,links}=JSON.parse(await fs.readFile(file,'utf8'))
+    if(version===1&&Array.isArray(links)&&links.length<=400&&links.every(validLink)&&
+      new Set(links.map(l=>l.id)).size===links.length&&
+      new Set(links.map(l=>normalized(path.resolve(l.root)))).size===links.length)return links
+  }catch(e){if(e.code==='ENOENT')return []}
+  await fs.rename(file,file+'.bad').catch(()=>{})
+  return []
+}
+
+// Tabs share a registry. Serialize the entire read/modify/write operation so a
+// simultaneous send cannot drop another root or undo an incoming timestamp.
+const linkWrites=new Map()
+export async function withLinks(home,run){
+  const key=normalized(path.resolve(home))
+  const previous=linkWrites.get(key)
+  const {promise,resolve}=Promise.withResolvers()
+  linkWrites.set(key,promise)
+  try{
+    await previous
+    const dir=path.join(home,'AgentSync')
+    const links=await loadLinks(dir)
+    async function save(link){
+      if(!await safeDir(home))fail('主目录无法验证，请使用 ZIP。')
+      await ensureDirectory(dir)
+      const others=links.filter(l=>l.id!==link.id&&!samePath(l.root,link.root))
+      const next=[{...link,updated:new Date().toISOString()},...others.slice(0,399)]
+      await atomicWrite(path.join(dir,'links.json'),JSON.stringify({version:1,links:next}))
+    }
+    return await run(links,save)
+  }finally{
+    resolve()
+    if(linkWrites.get(key)===promise)linkWrites.delete(key)
+  }
+}
+export function cleanDirectory(value,home,codexHome){
   if(typeof value!=='string')return
   const raw=value.replace(/^\\\\\?\\(?=[a-z]:\\)/i,'')
   if(!path.isAbsolute(raw)||/^(?:\\\\|\/\/)/.test(raw)||/[\x00-\x1f]/.test(raw))return
   const full=path.resolve(raw)
   if([home,codexHome,path.parse(full).root,path.dirname(home),os.tmpdir(),...['Desktop','Documents','Downloads','Library','AppData','Pictures','OneDrive'].map(n=>path.join(home,n))].some(p=>samePath(full,p)))return
   if(isUnder(codexHome,full)||isUnder(full,codexHome)||isUnder(full,home))return
+  // A catalog entry must never turn the private registry or backups into project files.
+  const sync=path.join(home,'AgentSync')
+  const received=path.join(sync,'Projects'),backups=path.join(sync,'Backups')
+  if(samePath(sync,full)||samePath(received,full)||samePath(backups,full)||isUnder(backups,full))return
   const rel=full.slice(path.parse(full).root.length)
   if(/^(windows|program files(?: \(x86\))?|programdata|system|usr|etc|private|bin|opt|var|applications)([\\/]|$)/i.test(rel))return
   if(rel.split(path.sep).some(x=>/^(?:\.(?:ssh|claude|codex|gnupg|aws|azure|config|git|kube|docker)|codex-accounts|node_modules)$/i.test(x)))return
-  if(skipNative(path.basename(full)))return
+  // "Temp" and "Auth" can be genuine project names in our own restore area.
+  const name=path.basename(full)
+  if(skipNative(name)&&!(samePath(path.dirname(full),received)&&!name.startsWith('.')&&!excluded(name)))return
   return full
 }
 async function readSmall(filename,n){
@@ -56,6 +138,13 @@ export async function dbFile(base){
   if(!files.length)return
   const p=path.join(base,files[0])
   if((await getStat(p))?.isFile())return p
+}
+export async function catalogHasRoot(codexHome,root){
+  if(!await safeDir(codexHome))return false
+  const db=await dbFile(codexHome)
+  if(!db||(await fs.lstat(db)).nlink!==1)return false
+  const roots=withCatalog(db,conn=>conn.prepare('SELECT r.path FROM projects p JOIN project_roots r ON p.id=r.project_id').all())
+  return roots.some(row=>typeof row.path==='string'&&samePath(row.path.replace(/^\\\\\?\\(?=[a-z]:\\)/i,''),root))
 }
 export async function discover(home,codexHome){
   const map=new Map()
@@ -121,9 +210,11 @@ export async function checkCandidate(root,relative){
   if(!isUnder(root,full))fail('文件路径无效。')
   const s=await getStat(full)
   if(!s?.isFile()||s.isSymbolicLink()||s.nlink!==1||!samePath(full,await fs.realpath(full)))return null
-  return {full,dev:s.dev,ino:s.ino,mtime:s.mtimeMs,size:s.size}
+  return {full,dev:s.dev,ino:s.ino,mtime:s.mtimeMs,size:s.size,mode:s.mode&0o777}
 }
-export async function readChecked(file){
+// Local edits may be much larger than the original package. Hash and back up
+// those files in chunks, with the same identity checks as an outgoing read.
+export async function* checkedChunks(file){
   const s=await getStat(file.full)
   const unchanged=st=>st?.isFile()&&st.nlink===1&&st.dev===file.dev&&st.ino===file.ino&&st.size===file.size&&st.mtimeMs===file.mtime
   const changed='文件已变更或不可读，请重新选择项目。'
@@ -131,16 +222,22 @@ export async function readChecked(file){
   const handle=await fs.open(file.full,constants.O_RDONLY|(constants.O_NOFOLLOW||0))
   try{
     if(!unchanged(await handle.stat()))fail(changed)
-    const bytes=Buffer.alloc(file.size)
     let offset=0
-    while(offset<bytes.length){
-      const {bytesRead}=await handle.read(bytes,offset,bytes.length-offset,offset)
+    while(offset<file.size){
+      const chunk=Buffer.allocUnsafe(Math.min(128*1024,file.size-offset))
+      const {bytesRead}=await handle.read(chunk,0,chunk.length,offset)
       if(!bytesRead)fail(changed)
       offset+=bytesRead
+      yield chunk.subarray(0,bytesRead)
     }
     if(!unchanged(await handle.stat()))fail(changed)
-    return bytes
   }finally{await handle.close()}
+}
+export async function readChecked(file){
+  const bytes=Buffer.alloc(file.size)
+  let offset=0
+  for await(const chunk of checkedChunks(file))offset+=chunk.copy(bytes,offset)
+  return bytes
 }
 const skipNative=p=>excluded(p)||p.split('/').some(s=>/^(?:\.|cache$|temp$|venv$|__pycache__$|\.?secrets?$|\.?credentials?$)/i.test(s))||/\.(?:ndjson|bak|backup|dmp|p8|der|crt|asc|gpg|kdb|jwe|ovpn|mobileprovision|token|session|cookie|url|lnk)$/i.test(p)||/(^|\/)(?:tokens?|cookies?|service[-_]?account.*|passwords?|api[-_]?key|login|auth|secret[-_]?key)(?:\..*)?$/i.test(p)
 async function scanProject(project,current){
@@ -193,7 +290,11 @@ async function scanProject(project,current){
   try{verifyPaths(items.map(f=>f.path))}catch{fail('项目内有冲突或不支持的路径，请手动选择文件。')}
   return {entries,items,skipped}
 }
-async function writePack(root,buf){
+export function localTimestamp(){
+  const now=new Date()
+  return new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' ').replaceAll(':','')
+}
+async function writePack(root,buf,label='Project'){
   if(!root||!await safeDir(root)||buf.length<56||buf.length>limits.archive||buf.toString('ascii',0,8)!=='AGSYNC01')fail('无法保存，改用下载即可。')
   let dir=root
   for(const part of ['AgentSync','Personal']){
@@ -201,7 +302,8 @@ async function writePack(root,buf){
     await fs.mkdir(dir,{mode:0o700}).catch(e=>{if(e.code!=='EEXIST')throw e})
     if(!await safeDir(dir))fail('目标目录不可用，请改用下载。')
   }
-  const out=path.join(dir,'AgentSync-'+new Date().toISOString().slice(0,10)+'-'+randomUUID()+'.agsync')
+  const stamp=localTimestamp().slice(0,-2).replaceAll('-','').replace(' ','-')
+  const out=path.join(dir,'AgentSync-'+folderName(label,40)+'-'+stamp+'-'+randomUUID().slice(0,8)+'.agsync')
   await fs.writeFile(out,buf,{flag:'wx',mode:0o600})
   return out
 }
@@ -210,9 +312,11 @@ async function writePack(root,buf){
 export function localProjects({home=os.homedir(),codexHome=path.join(home,'.codex'),driveLookup=findDrive}={}){
   let projects=[],drive=null,selection=null,revision=0,granted=false
   function reset(){revision++;projects=[];drive=null;selection=null;granted=false}
-  return async function dispatch(action,payload){
+  return async function dispatch(action,payload,label){
     // Internal only. The HTTP router never accepts an addReceived action or a path.
     if(action==='addReceived'&&granted){
+      const existing=projects.find(p=>samePath(p.root,payload.root))
+      if(existing)return existing
       const entry={id:randomUUID(),root:payload.root,name:path.basename(payload.root),kind:payload.registered?'sidebar':'received'}
       projects.unshift(entry)
       return entry
@@ -236,23 +340,35 @@ export function localProjects({home=os.homedir(),codexHome=path.join(home,'.code
       const rev=++revision
       selection=null
       const result=await scanProject(project,()=>rev===revision)
+      const {root,name}=project
+      const id=await withLinks(home,links=>links.find(l=>samePath(l.root,root))?.id??randomUUID())
       if(rev!==revision)fail('请重新选择项目。')
-      selection=result.entries
-      return {items:result.items,skipped:result.skipped}
+      selection={entries:result.entries,id,root,name}
+      return {items:result.items,skipped:result.skipped,project:id}
     }
     if(action==='read'){
       const ids=payload?.ids
       if(!selection||!Array.isArray(ids)||!ids.length||ids.length>limits.files||new Set(ids).size!==ids.length)fail('文件清单无效，请重新选择。')
-      const rows=ids.map(id=>selection.get(id))
+      const {entries,id,root,name}=selection
+      const rows=ids.map(key=>entries.get(key))
       if(rows.some(f=>!f)||rows.reduce((n,f)=>n+f.size,0)>limits.data)fail('文件清单失效或容量超出限制。')
-      const rev=revision,parts=[]
-      for(const row of rows){
-        parts.push(await readChecked(row))
+      const rev=revision
+      return withLinks(home,async(links,save)=>{
+        const link=links.find(l=>samePath(l.root,root))
+        if(rev!==revision||link&&link.id!==id)fail('请重新选择项目。')
+        const parts=[],manifest=Object.create(null)
+        for(const row of rows){
+          const bytes=await readChecked(row)
+          if(rev!==revision)fail('授权已更改。')
+          parts.push(bytes)
+          manifest[row.path]=sha256(bytes)
+        }
+        await save({id,root,name,manifest,lastIncoming:link?.lastIncoming??null})
         if(rev!==revision)fail('授权已更改。')
-      }
-      return Buffer.concat(parts)
+        return Buffer.concat(parts)
+      })
     }
-    if(action==='save'&&drive&&selection&&Buffer.isBuffer(payload))return {location:await writePack(drive,payload)}
+    if(action==='save'&&drive&&selection&&Buffer.isBuffer(payload))return {location:await writePack(drive,payload,label)}
     fail('操作未获授权。')
   }
 }

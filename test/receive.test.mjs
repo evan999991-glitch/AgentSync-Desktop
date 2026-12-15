@@ -3,10 +3,13 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {once} from 'node:events'
+import {DatabaseSync} from 'node:sqlite'
+import {createHash,randomUUID} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
 import {seal,unseal,snapshot,limits} from '../docs/archive.js'
 import {createApp} from '../tools/server.mjs'
-import {localProjects} from '../tools/projects.mjs'
-import {localReceive} from '../tools/receive.mjs'
+import {localProjects,ProjectError} from '../tools/projects.mjs'
+import {localReceive,packPattern} from '../tools/receive.mjs'
 
 const password='synthetic handoff fixture'
 const demo={name:'天气 Demo',mode:'personal',note:'Synthetic note',chat:'Personal transcript',source:'codex',
@@ -102,6 +105,8 @@ test('mixed binary and empty files restore intact, handoff kept separate, duplic
   await fs.writeFile(target,'newer local edit')
   const second=await run('restore',raw)
   assert.equal(second.root,first.root+' (2)')
+  assert.deepEqual(second,{root:second.root,registered:false,updated:false,added:3,changed:0,removed:0,unchanged:0,localEdits:0,backup:null})
+  assert.deepEqual(await fs.readdir(path.join(b,'AgentSync')),['Projects'])
   assert.equal(await fs.readFile(target,'utf8'),'newer local edit')
   const next=localProjects({home:b,driveLookup:()=>null})
   const {projects}=await next('grant')
@@ -109,6 +114,291 @@ test('mixed binary and empty files restore intact, handoff kept separate, duplic
   assert.ok(projects.every(p=>p.kind==='received'))
   const {items}=await next('scan',projects[0])
   assert.ok(items.every(f=>!f.path.includes('.agentsync')))
+})
+
+const registry=home=>path.join(home,'AgentSync','links.json')
+const links=async home=>JSON.parse(await fs.readFile(registry(home),'utf8')).links
+const readText=(dir,file)=>fs.readFile(path.join(dir,file),'utf8')
+const missing=file=>assert.rejects(fs.lstat(file),{code:'ENOENT'})
+const date=n=>'2020-01-0'+n+'T12:00:00.000Z'
+const pack=(project,n,contents)=>encode({project,created:date(n),name:'Demo',mode:'personal',note:'Version '+n,
+  files:Object.entries(contents).map(([path,content])=>({path,data:Buffer.from(content)}))})
+async function sendProject(options,n){
+  const send=localProjects(options)
+  const {projects}=await send('grant')
+  assert.equal(projects.length,1)
+  const {items,project}=await send('scan',projects[0])
+  if(n===1)await missing(registry(options.home))
+  const selected=items.filter(f=>f.path!=='extra.txt')
+  const bytes=await send('read',{ids:selected.map(f=>f.id)})
+  let offset=0
+  const files=selected.map(({path,size})=>{
+    const data=bytes.subarray(offset,offset+size)
+    offset+=size
+    return {path,data}
+  })
+  return encode({project,name:projects[0].name,mode:'personal',created:date(n),note:'Pass '+n,files})
+}
+
+test('A → B → A → B reuses the original catalog root, session entry and incoming folder',async t=>{
+  const {a,b,options}=await homes(t)
+  const root=path.join(a,'Original'),catalog=path.join(a,'.codex')
+  await fs.mkdir(catalog)
+  await fs.mkdir(path.join(root,'src'),{recursive:true})
+  const db=new DatabaseSync(path.join(catalog,'state_10.sqlite'))
+  try{
+    db.exec("CREATE TABLE projects(id, name, position); CREATE TABLE project_roots(project_id,path,position); INSERT INTO projects VALUES(1,'Demo',0)")
+    db.prepare('INSERT INTO project_roots VALUES(1,?,0)').run(root)
+  }finally{db.close()}
+  await fs.writeFile(path.join(root,'src/main.js'),'v1')
+  await fs.writeFile(path.join(root,'old.txt'),'obsolete')
+  await fs.writeFile(path.join(root,'same.txt'),'stable')
+  let registrations=0
+  const optsA={...options,home:a,register:async()=>{registrations++;return false}}
+  const first=await sendProject(optsA,1)
+  const [source]=await links(a)
+  assert.equal(source.root,root)
+  assert.equal(source.lastIncoming,null)
+  assert.equal(source.manifest['src/main.js'],createHash('sha256').update('v1').digest('hex'))
+  assert.match(source.id,/^[a-f0-9-]{14}4[a-f0-9-]{21}$/)
+  if(process.platform!=='win32')assert.equal((await fs.stat(registry(a))).mode&0o777,0o600)
+  const recvB=localReceive(options)
+  const dest=path.join(b,'AgentSync','Projects','Demo')
+  assert.deepEqual(await recvB('restore',first),{root:dest,registered:false,updated:false,added:3,
+    changed:0,removed:0,unchanged:0,localEdits:0,backup:null})
+  await fs.writeFile(path.join(dest,'src/main.js'),'v2')
+  await fs.unlink(path.join(dest,'old.txt'))
+  await fs.writeFile(path.join(dest,'new.txt'),'new')
+  const second=await sendProject(options,2)
+  const [sent]=await links(b)
+  assert.equal(sent.id,source.id)
+  assert.equal(sent.lastIncoming,date(1))
+  // A has private, untracked files and a local edit since the initial export.
+  execFileSync('git',['init','-q'],{cwd:root})
+  const config=await readText(root,'.git/config')
+  await fs.writeFile(path.join(root,'extra.txt'),'local only')
+  await fs.writeFile(path.join(root,'.env'),'private')
+  await fs.mkdir(path.join(root,'node_modules'))
+  await fs.writeFile(path.join(root,'node_modules/dep'),'cached')
+  await fs.writeFile(path.join(root,'src/main.js'),'local draft')
+  const recvA=await client(t,optsA)
+  const {projects}=await (await recvA('grant')).json()
+  const result=await (await recvA('restoreCodex',second)).json()
+  const {backup}=result
+  assert.deepEqual(result,{root,registered:true,updated:true,added:1,changed:1,removed:1,unchanged:1,
+    localEdits:1,backup,entry:projects[0]})
+  assert.equal(registrations,0)
+  assert.equal(path.dirname(backup),path.join(a,'AgentSync','Backups'))
+  assert.match(path.basename(backup),/^Demo \d{4}-\d\d-\d\d \d{6}$/)
+  assert.deepEqual((await fs.readdir(backup)).sort(),['old.txt','src'])
+  assert.deepEqual(await fs.readdir(path.join(backup,'src')),['main.js'])
+  assert.equal(await readText(backup,'src/main.js'),'local draft')
+  assert.equal(await readText(backup,'old.txt'),'obsolete')
+  for(const [file,value] of Object.entries({'src/main.js':'v2','new.txt':'new','same.txt':'stable','extra.txt':'local only',
+    '.git/config':config,'.env':'private','node_modules/dep':'cached'}))assert.equal(await readText(root,file),value)
+  await missing(path.join(root,'old.txt'))
+  await missing(path.join(a,'AgentSync','Projects'))
+  assert.match(await readText(root,'.agentsync/HANDOFF.md'),/Pass 2/)
+  const [updated]=await links(a)
+  assert.equal(updated.lastIncoming,date(2))
+  assert.deepEqual(updated.manifest,sent.manifest)
+  await fs.writeFile(path.join(root,'src/main.js'),'v3')
+  const last=await recvB('restore',await sendProject(optsA,3))
+  assert.deepEqual(last,{root:dest,registered:false,updated:true,added:0,changed:1,removed:0,unchanged:2,
+    localEdits:0,backup:last.backup})
+  assert.equal(await readText(last.backup,'src/main.js'),'v2')
+  assert.equal(await readText(dest,'src/main.js'),'v3')
+  assert.deepEqual(await fs.readdir(path.dirname(dest)),['Demo'])
+  assert.equal((await links(a))[0].lastIncoming,date(2))
+  assert.equal((await links(b))[0].lastIncoming,date(3))
+})
+
+test('equal and older incoming timestamps leave project, handoff and registry untouched',async t=>{
+  const {options,b}=await homes(t)
+  const run=localReceive(options),id=randomUUID()
+  const {root}=await run('restore',await pack(id,2,{current:'version 2'}))
+  const before=await fs.readFile(registry(b))
+  const note=await readText(root,'.agentsync/HANDOFF.md')
+  for(const n of [2,1]){
+    await assert.rejects(run('restoreCodex',await pack(id,n,{current:'older',addition:'no'})),
+      e=>e instanceof ProjectError&&e.message==='这个交接包不比本机上次收到的新，已停止，没有改动任何文件。')
+    assert.deepEqual(await fs.readFile(registry(b)),before)
+    assert.equal(await readText(root,'current'),'version 2')
+    assert.equal(await readText(root,'.agentsync/HANDOFF.md'),note)
+    await missing(path.join(root,'addition'))
+    await missing(path.join(b,'AgentSync','Backups'))
+  }
+  const next=await run('restore',await pack(id,3,{current:'version 2',addition:'ok'}))
+  assert.deepEqual(next,{root,updated:true,registered:false,added:1,changed:0,removed:0,unchanged:1,localEdits:0,backup:null})
+  assert.match(await readText(root,'.agentsync/HANDOFF.md'),/Version 3/)
+})
+
+test('preflight checks all writes, removals and the sidecar before creating backups or touching files',async t=>{
+  const {options,a,b}=await homes(t)
+  const run=localReceive(options),id=randomUUID()
+  const {root}=await run('restore',await pack(id,1,{a:'before',gone:'old'}))
+  const registryBefore=await fs.readFile(registry(b))
+  const outside=path.join(a,'outside'),bad=path.join(root,'bad')
+  await fs.writeFile(outside,'untouched')
+  async function blocked(files){
+    await assert.rejects(run('restore',await pack(id,2,{a:'after',added:'no',...files})),ProjectError)
+    assert.equal(await readText(root,'a'),'before')
+    assert.equal(await fs.readFile(outside,'utf8'),'untouched')
+    await missing(path.join(root,'added'))
+    await missing(path.join(b,'AgentSync','Backups'))
+    assert.deepEqual(await fs.readFile(registry(b)),registryBefore)
+  }
+  await fs.mkdir(bad)
+  await blocked({bad:'directory'})
+  await fs.rmdir(bad)
+  await fs.symlink(a,bad,'junction')
+  await blocked({'bad/missing':'junction'})
+  await missing(path.join(a,'missing'))
+  await fs.unlink(bad)
+  await fs.link(outside,bad)
+  await blocked({bad:'hardlink'})
+  await fs.unlink(bad)
+  const removed=path.join(root,'gone')
+  await fs.unlink(removed)
+  await fs.link(outside,removed)
+  await blocked({})
+  await fs.unlink(removed)
+  const note=path.join(root,'.agentsync','HANDOFF.md')
+  await fs.unlink(note)
+  await fs.mkdir(note)
+  await blocked({})
+})
+
+test('a failed handoff rename or registry commit rolls back additions, replacements and removals',async t=>{
+  const {options,b}=await homes(t)
+  const run=localReceive(options),id=randomUUID()
+  const {root}=await run('restore',await pack(id,1,{original:'before',remove:'old'}))
+  await fs.writeFile(path.join(root,'remove'),'my edit')
+  const before=await fs.readFile(registry(b))
+  const sidecar=path.join(root,'.agentsync','HANDOFF.md')
+  const note=await fs.readFile(sidecar)
+  const incoming=await pack(id,2,{original:'after','sub/added':'new'})
+  for(const failAt of [sidecar,registry(b)]){
+    const rename=fs.rename
+    let reached=false
+    const mock=t.mock.method(fs,'rename',async(src,dest)=>{
+      if(dest===failAt){
+        assert.equal(await readText(root,'original'),'after')
+        assert.equal(await readText(root,'sub/added'),'new')
+        await missing(path.join(root,'remove'))
+        reached=true
+        throw Error('synthetic rename failure')
+      }
+      return rename(src,dest)
+    })
+    try{await assert.rejects(run('restore',incoming),e=>e instanceof ProjectError&&/^更新失败，已恢复原文件。/.test(e.message))}
+    finally{mock.mock.restore()}
+    assert.equal(reached,true)
+    assert.deepEqual((await fs.readdir(root)).sort(),['.agentsync','original','remove'])
+    assert.deepEqual(await fs.readdir(path.dirname(sidecar)),['HANDOFF.md'])
+    assert.deepEqual((await fs.readdir(path.dirname(registry(b)))).sort(),['Backups','Projects','links.json'])
+    assert.deepEqual(await fs.readFile(sidecar),note)
+    assert.deepEqual(await fs.readFile(registry(b)),before)
+    assert.equal(await readText(root,'original'),'before')
+    assert.equal(await readText(root,'remove'),'my edit')
+  }
+  const success=await run('restore',incoming)
+  assert.equal(success.localEdits,1)
+  assert.equal(await readText(success.backup,'remove'),'my edit')
+  assert.equal((await fs.readdir(path.dirname(success.backup))).length,3)
+})
+
+test('a missing linked root, unsafe root or corrupt registry cannot redirect an import',async t=>{
+  const {options,b}=await homes(t)
+  const run=localReceive(options),id=randomUUID()
+  const raw=await pack(id,1,{file:'old'})
+  const {root}=await run('restore',raw)
+  const old=root+' moved'
+  await fs.rename(root,old)
+  const fresh=await run('restore',await pack(id,2,{file:'new'}))
+  assert.equal(fresh.updated,false)
+  assert.equal(fresh.root,root)
+  assert.equal(await readText(old,'file'),'old')
+  const [link]=await links(b)
+  await fs.writeFile(registry(b),JSON.stringify({version:1,links:[{...link,root:b}]}))
+  const denied=await run('restore',raw)
+  assert.equal(denied.root,root+' (2)')
+  assert.equal(denied.updated,false)
+  await missing(path.join(b,'file'))
+  const broken=JSON.stringify({version:1,links:[{...link,manifest:{'../bad':'0'.repeat(64)}}]})
+  await fs.writeFile(registry(b),broken)
+  assert.equal((await run('restore',raw)).root,root+' (3)')
+  assert.equal(await fs.readFile(registry(b)+'.bad','utf8'),broken)
+  assert.equal((await links(b)).length,1)
+})
+
+test('concurrent sessions preserve other links and bound the registry to 400 entries',async t=>{
+  const {options,b}=await homes(t)
+  const existing=Array.from({length:400},(_,i)=>({id:randomUUID(),root:path.join(b,'other'+i),name:'other'+i,
+    manifest:{},lastIncoming:null,updated:date(1)}))
+  await fs.mkdir(path.dirname(registry(b)))
+  await fs.writeFile(registry(b),JSON.stringify({version:1,links:existing}))
+  const ids=[randomUUID(),randomUUID()]
+  const results=await Promise.all(ids.map(async id=>localReceive(options)('restore',await pack(id,1,{file:id}))))
+  assert.notEqual(results[0].root,results[1].root)
+  const saved=await links(b)
+  assert.equal(saved.length,400)
+  for(const [i,id] of ids.entries())assert.equal(saved.find(link=>link.id===id).root,results[i].root)
+  assert.ok(!JSON.stringify(results).includes('other0'))
+  const send=localProjects(options)
+  const {projects}=await send('grant')
+  assert.equal(projects.length,2)
+  const entry=projects.find(p=>p.root===results[0].root)
+  const scan=await send('scan',entry)
+  assert.deepEqual(Object.keys(scan).sort(),['items','project','skipped'])
+  assert.equal(scan.project,ids[0])
+  assert.ok(!JSON.stringify(scan).includes('other0'))
+})
+
+test('a received folder named Temp remains discoverable and eligible for updates',async t=>{
+  const {options}=await homes(t)
+  const run=localReceive(options),project=randomUUID()
+  const first=await run('restore',await encode({...demo,project,name:'Temp',created:date(1)}))
+  const {projects}=await localProjects(options)('grant')
+  assert.deepEqual(projects.map(p=>p.root),[first.root])
+  const next=await run('restore',await encode({...demo,project,name:'Renamed',created:date(2)}))
+  assert.equal(next.updated,true)
+  assert.equal(next.root,first.root)
+  assert.equal(next.unchanged,3)
+  assert.equal(next.backup,null)
+  assert.equal((await links(options.home))[0].name,'Temp')
+})
+
+test('inbox matches legacy and labeled packages, never paths or unrelated extensions',()=>{
+  for(const name of [exampleName,'AgentSync-personal-593dea2a-12a.agsync','AgentSync-team-abcd1234.agsync',
+    'AgentSync-天气 Demo (2)+#_a-1.2-20261215-0930-f00daabb.agsync'])assert.match(name,packPattern)
+  for(const name of ['../'+exampleName,exampleName+'.exe','AgentSync-team-xyz.agsync','unrelated.agsync',
+    ...['a/b','a\\b','x:','hi?','项目|a','x'.repeat(41),''].map(s=>'AgentSync-'+s+'-20261215-0930-f00daabb.agsync')])
+    assert.doesNotMatch(name,packPattern)
+})
+
+test('save decodes and sanitizes project labels, falling back safely without a usable header',async t=>{
+  const {options,dir}=await homes(t)
+  const send=await client(t,options)
+  await send('restore',await pack(randomUUID(),1,{file:'ok'}))
+  const {projects}=await (await send('grant')).json()
+  await send('scan',projects[0])
+  const bytes=Buffer.alloc(64)
+  bytes.write('AGSYNC01')
+  const cases=[
+    [encodeURIComponent('../天气+Demo#(1)/file?.'),'天气+Demo#(1) file'],
+    ['a'.repeat(60),'a'.repeat(40)],
+    ['%broken','Project'],['a'.repeat(201),'Project'],['CON','Project'],[undefined,'Project']
+  ]
+  for(const [label,expected] of cases){
+    const headers=label?{'X-AgentSync-Label':label}:{}
+    const {location}=await (await send('save',bytes,headers)).json()
+    assert.equal(path.dirname(location),dir)
+    const name=path.basename(location)
+    assert.match(name,packPattern)
+    assert.equal(name.replace(/-\d{8}-\d{4}-[a-f0-9]{8}\.agsync$/,''),'AgentSync-'+expected)
+  }
+  assert.equal((await (await send('inbox')).json()).items.length,cases.length)
 })
 
 test('only the fixed personal inbox is read, stale or linked files rejected, refresh revokes IDs',async t=>{

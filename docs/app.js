@@ -20,6 +20,24 @@ $('edition').textContent=local?'本机工作台':'离线工作台'
 let catalog=null,project=null,lookupId=0,sourceId=0,generated=false
 const quick=()=>Boolean(project&&catalog&&!isTeam())
 const packCode=name=>name.replace(/\.agsync$/i,'').replaceAll('-','').slice(-8).toUpperCase()
+// Package names carry the project name and send time so several packs stay distinguishable.
+const packLabel=value=>{
+  const name=value.split(/[\\/]/).pop()
+  const m=/^AgentSync-(.+)-\d{4}(\d{2})(\d{2})-(\d{2})(\d{2})-([0-9a-f]{4})[0-9a-f]{4}\.agsync$/i.exec(name)
+  // The short code tells apart two packs of one project sent in the same minute.
+  return m?m[1]+' · '+m[2]+'-'+m[3]+' '+m[4]+':'+m[5]+' 发出 · '+m[6].toUpperCase():packCode(name)
+}
+const nameLabel=n=>Array.from(n.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} ._()+#-]/gu,' ').replace(/\s+/g,' ')).slice(0,40).join('').replace(/^[. ]+|[. ]+$/g,'')||'Project'
+// The local server accepts at most 200 encoded characters for the Drive file label.
+const labelHeader=n=>{
+  let label=Array.from(nameLabel(n))
+  while(encodeURIComponent(label.join('')).length>200)label.pop()
+  return encodeURIComponent(label.join(''))
+}
+const packName=n=>{
+  const d=new Date(),p=v=>String(v).padStart(2,'0')
+  return 'AgentSync-'+nameLabel(n)+'-'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+'-'+crypto.randomUUID().replaceAll('-','').slice(0,8)+'.agsync'
+}
 let mode='personal',files=[],skipped=0,log=null,pack=null,opened=null,ready=null,exportId=0,importId=0
 let settingsOpen=false,example=false,moreOpen=false,exampleChanged=false
 const motion=startMotion()
@@ -267,11 +285,11 @@ $('destination').onchange=()=>{
 }
 setDestination()
 
-async function api(action,payload={}){
+async function api(action,payload={},extra={}){
   const binary=['save','restore','restoreCodex'].includes(action)
   const response=await fetch('/api/'+action,{
     method:'POST',redirect:'error',credentials:'omit',
-    headers:{'X-AgentSync':local,'Content-Type':binary?'application/octet-stream':'application/json'},
+    headers:{...extra,'X-AgentSync':local,'Content-Type':binary?'application/octet-stream':'application/json'},
     body:binary?payload:JSON.stringify(payload)
   }).catch(()=>{throw Error('无法连接 AgentSync，请检查本机程序是否仍在运行。')})
   if(!response.ok)throw Error((await response.json()).error||'本机请求失败。')
@@ -387,10 +405,10 @@ async function scan(p){
   $('projectRows').replaceChildren()
   status('正在检查 '+p.name+' 的文件清单…',false,'projectMessage')
   try{
-    const {items,skipped}=await api('scan',{id:p.id})
+    const {items,skipped,project:link}=await api('scan',{id:p.id})
     if(stamp!==lookupId)return
     closeLibrary()
-    useFiles(items.map(({id,path,size})=>({path,localId:id,data:{size}})),p.name,p,skipped)
+    useFiles(items.map(({id,path,size})=>({path,localId:id,data:{size}})),p.name,{...p,link},skipped)
   }catch(e){
     if(stamp!==lookupId)return
     $('projectSearch').disabled=false
@@ -681,7 +699,7 @@ $('make').onclick=async()=>{
     const data=project?await materialize(active):active
     if(stamp!==exportId)return
     status('正在本机加密…')
-    const blob=await seal({name,mode,note,chat,source:chat?log.source:'none',files:data},key)
+    const blob=await seal({name,mode,note,chat,source:chat?log.source:'none',files:data,...(project?.link?{project:project.link}:{})},key)
     if(stamp!==exportId)return
     let message=active.length+' 个文件 · '+bytes(blob.size)+'。'
     status()
@@ -696,9 +714,9 @@ $('make').onclick=async()=>{
       $('create').inert=true
       status('正在写入 Drive 同步目录…')
       try{
-        const {location}=await api('save',blob)
+        const {location}=await api('save',blob,{'X-AgentSync-Label':labelHeader(name)})
         message='已保存到 '+location
-        $('receiptCode').textContent=packCode(location)
+        $('receiptCode').textContent=packLabel(location)
         $('receipt').hidden=false
         $('save').textContent='下载备用副本'
         $('save').className='link full'
@@ -708,7 +726,7 @@ $('make').onclick=async()=>{
       }
     }
     if(stamp!==exportId)return
-    ready=demo?{demo:true}:{blob,filename:'AgentSync-'+mode+'-'+crypto.randomUUID().slice(0,12)+'.agsync'}
+    ready=demo?{demo:true}:{blob,filename:packName(name)}
     if(!demo&&automatic){
       $('pass').value=key
       generated=true
@@ -794,6 +812,7 @@ function clearResult(){
   for(const id of ['restoredName','restoredStats','preview','outFiles','installedName','installedPath','openHint'])$(id).textContent=''
   $('openCodex').removeAttribute('href')
   $('copyPath').textContent='复制文件夹路径'
+  $('copyPrompt').textContent='复制这句话'
   $('unlock').value=''
   $('steps').hidden=$('receivePanel').hidden=false
   $('result').hidden=$('continuePanel').hidden=$('installed').hidden=true
@@ -854,7 +873,7 @@ $('findPacks').onclick=async()=>{
     for(const row of items){
       const when=new Date(row.mtime).toLocaleString('zh-CN',{hour12:false})
       const option=document.createElement('option')
-      option.textContent=packCode(row.filename)+' · '+when+' · '+bytes(row.size)
+      option.textContent=packLabel(row.filename)+' · '+when+' · '+bytes(row.size)
       option.value=row.id
       $('incomingList').append(option)
     }
@@ -923,8 +942,8 @@ async function installProject(add){
   $('newTab').disabled=$('onlyFiles').disabled=$('addCodex').disabled=$('forget').disabled=true
   status(add?'正在写入本机文件并登记 Codex 项目…':'正在写入本机文件…',false,'installStatus')
   try{
-    const {root,registered,entry}=await api(add?'restoreCodex':'restore',snapshot(opened))
-    if(catalog&&entry){
+    const {root,registered,entry,updated,added=0,changed=0,removed=0,localEdits=0,backup}=await api(add?'restoreCodex':'restore',snapshot(opened))
+    if(catalog&&entry&&!catalog.projects.some(p=>p.id===entry.id)){
       catalog.projects.unshift(entry)
       finder()
     }
@@ -932,14 +951,14 @@ async function installProject(add){
     $('onlyFiles').hidden=true
     $('alternatives').open=false
     $('installed').hidden=false
-    $('title').firstChild.nodeValue='已保存到本机'
-    $('subtitle').textContent=registered?'可以在 Codex 的项目列表中查找它。':'文件已就绪，可以在本机打开项目。'
+    $('title').firstChild.nodeValue=updated?'已更新到最新版本':'已保存到本机'
+    $('subtitle').textContent=updated?'改动 '+changed+' 个、新增 '+added+' 个、删除 '+removed+' 个文件。':registered?'可以在 Codex 的项目列表中查找它。':'文件已就绪，可以在本机打开项目。'
     $('installedName').textContent=root.split(/[\\/]/).pop()
     $('installedPath').textContent=root
     motion.reveal($('installed'))
     $('openCodex').href='codex://threads/new?path='+encodeURIComponent(root)
-    const message=registered?'已加入本机 Codex 项目列表。':add?'未能确认已加入 Codex 列表，请用下方按钮打开。':'已保存文件，未添加到 Codex。'
-    $('installStatus').classList.toggle('warning',add&&!registered)
+    const message=updated?(localEdits?'其中 '+localEdits+' 个文件在本机改过，已换成新版本。':'')+(backup?'旧文件已备份到 '+backup:'没有文件需要改动。'):registered?'已加入本机 Codex 项目列表。':add?'未能确认已加入 Codex 列表，请用下方按钮打开。':'已保存文件，未添加到 Codex。'
+    $('installStatus').classList.toggle('warning',Boolean(localEdits)||add&&!registered)
     status(message,false,'installStatus')
     $('openHint').textContent=(registered?'侧栏未刷新时可重开 Codex。':'')+'按钮无响应时，复制路径，在 Codex 用 Ctrl+O 或 ⌘O 打开文件夹。'
     bringIntoView($('installed'))
@@ -952,6 +971,10 @@ async function installProject(add){
 }
 $('addCodex').onclick=()=>installProject(true)
 $('onlyFiles').onclick=()=>installProject(false)
+$('copyPrompt').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('handoffPrompt').textContent);$('copyPrompt').textContent='已复制'}
+  catch{$('copyPrompt').textContent='请手动复制上面这句'}
+}
 $('copyPath').onclick=async()=>{
   const root=$('installedPath').textContent
   try{

@@ -2,11 +2,13 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { excluded, contextText, limits, parseSnapshot } from '../docs/archive.js'
-import { ProjectError, safeDir, checkCandidate, readChecked, findDrive } from './projects.mjs'
+import { createHash } from 'node:crypto'
+import { contextText, limits, parseSnapshot } from '../docs/archive.js'
+import { ProjectError, safeDir, checkCandidate, checkedChunks, readChecked, findDrive, cleanDirectory, catalogHasRoot } from './projects.mjs'
+import { normalized, withLinks, sha256, reservedPath, atomicWrite, folderName, localTimestamp, ensureDirectory } from './projects.mjs'
 import { registerProject } from './codex.mjs'
 
-const packPattern=/^AgentSync-(?:\d{4}-\d{2}-\d{2}|personal)-[0-9a-f-]{8,40}\.agsync$/i
+export const packPattern=/^AgentSync-(?:(?:\d{4}-\d{2}-\d{2}|personal|team)-[0-9a-f-]{8,40}|[\p{L}\p{M}\p{N} ._()+#-]{1,40}-\d{8}-\d{4}-[0-9a-f]{8})\.agsync$/iu
 async function scanInbox(drive){
   if(!drive||!await safeDir(drive))throw new ProjectError('未识别到唯一的 Google Drive 目录。可直接选择交接包。')
   let dir=drive
@@ -26,21 +28,12 @@ async function scanInbox(drive){
   return matches.sort((a,b)=>b.mtime-a.mtime)
 }
 
-function folderName(name){
-  const clean=Array.from(name.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} ._()+#-]/gu,' ')).slice(0,60).join('').replace(/^[. ]+|[. ]+$/g,'')
-  return !clean||excluded(clean)?'Project':clean
-}
-async function ensureDirectory(dir){
-  try{await fs.mkdir(dir,{mode:0o700})}catch(e){if(e.code!=='EEXIST')throw e}
-  if(!await safeDir(dir))throw new ProjectError('保存目录无效或包含链接，请改用 ZIP。')
-}
-async function newFolder(home,name){
+async function newFolder(home,kind,safe){
   if(!await safeDir(home))throw new ProjectError('主目录无法验证，请使用 ZIP。')
   const base=path.join(home,'AgentSync')
   await ensureDirectory(base)
-  const parent=path.join(base,'Projects')
+  const parent=path.join(base,kind)
   await ensureDirectory(parent)
-  const safe=folderName(name)
   for(let i=1;i<=1000;i++){
     const root=path.join(parent,i===1?safe:safe+' ('+i+')')
     try{
@@ -51,40 +44,161 @@ async function newFolder(home,name){
   throw new ProjectError('同名目录过多，请改用 ZIP。')
 }
 
-// No absolute destinations, shell commands, symlinks or overwrites from the package.
-// Reserve the sidecar for handoff text, keeping it out of future project exports.
-async function restoreFiles(home,body){
+const handoff='.agentsync/HANDOFF.md'
+const unsafe=()=>{throw new ProjectError('目标路径包含链接、目录冲突或已变更，已停止写入。')}
+async function exists(file){
+  try{await fs.lstat(file);return true}catch(e){if(e.code==='ENOENT')return false;throw e}
+}
+
+// Only ENOENT means missing. Never follow an intermediate link even if the
+// leaf doesn't exist. Check the sidecar and removals just like incoming files.
+async function target(root,relative){
+  let dir=root
+  if(!await safeDir(dir))unsafe()
+  for(const part of relative.split('/').slice(0,-1)){
+    dir=path.join(dir,part)
+    if(!await exists(dir))return null
+    if(!await safeDir(dir))unsafe()
+  }
+  if(!await exists(path.join(root,relative)))return null
+  const file=await checkCandidate(root,relative)
+  if(!file)unsafe()
+  return file
+}
+async function checkCurrent(root,{relative,prior}){
+  const now=await target(root,relative)
+  if(!prior||!now){if(prior!==now)unsafe();return}
+  if(now.dev!==prior.dev||now.ino!==prior.ino||now.mtime!==prior.mtime||now.size!==prior.size)unsafe()
+}
+async function destination(root,relative,created){
+  let dir=root
+  if(!await safeDir(dir))unsafe()
+  for(const part of relative.split('/').slice(0,-1)){
+    dir=path.join(dir,part)
+    if(await ensureDirectory(dir))created?.push(dir)
+  }
+  return path.join(root,relative)
+}
+async function fileHash(file){
+  const hash=createHash('sha256')
+  for await(const chunk of checkedChunks(file))hash.update(chunk)
+  return hash.digest('hex')
+}
+
+async function planUpdate(link,info,manifest,counts){
+  const {root}=link
+  const previous=new Map(Object.entries(link.manifest).map(([p,h])=>[normalized(p),h]))
+  const incoming=new Set(info.files.map(f=>normalized(f.path)))
+  const liveFiles=new Set()
+  const identity=(p,file)=>file.dev+':'+file.ino+':'+p.normalize('NFC').toLowerCase()
+  const writes=[],removals=[]
+  for(const {path:relative,data} of info.files){
+    const prior=await target(root,relative)
+    if(!prior)counts.added++
+    else{
+      if(prior.ino)liveFiles.add(identity(relative,prior))
+      const hash=await fileHash(prior)
+      if(hash===manifest[relative]){counts.unchanged++;continue}
+      if(hash!==previous.get(normalized(relative)))counts.localEdits++
+      counts.changed++
+    }
+    writes.push({relative,prior,data})
+  }
+  for(const relative of Object.keys(link.manifest)){
+    if(incoming.has(normalized(relative)))continue
+    const prior=await target(root,relative)
+    // A case or Unicode spelling change can still resolve to the very same
+    // file on a case-insensitive volume. Never subsequently remove it.
+    if(!prior||liveFiles.has(identity(relative,prior)))continue
+    if(await fileHash(prior)!==link.manifest[relative])counts.localEdits++
+    counts.removed++
+    removals.push({relative,prior})
+  }
+  const prior=await target(root,handoff)
+  const sidecar={relative:handoff,prior,data:contextText(info)}
+  // The generated handoff isn't a project file. Keep its previous bytes only
+  // until the registry commit, in case that final step fails.
+  if(prior)sidecar.original=await readChecked(prior)
+  return [...writes,...removals,sidecar]
+}
+
+async function applyPlan(home,link,plan,result,commit){
+  const {root,updated}=result
+  const applied=[],created=[]
+  try{
+    if(result.changed||result.removed){
+      result.backup=await newFolder(home,'Backups',folderName(link.name)+' '+localTimestamp())
+      for(const item of plan){
+        if(!item.prior||item.relative===handoff)continue
+        const copy=await destination(result.backup,item.relative)
+        await fs.writeFile(copy,checkedChunks(item.prior),{flag:'wx',mode:0o600})
+      }
+    }
+    for(const item of plan){
+      const {relative,prior,data}=item
+      if(data===undefined){
+        await checkCurrent(root,item)
+        await fs.unlink(prior.full)
+      }else{
+        const file=await destination(root,relative,created)
+        await atomicWrite(file,data,prior?.mode,()=>checkCurrent(root,item))
+      }
+      applied.push(item)
+    }
+    await commit()
+    return result
+  }catch{
+    // Undo only completed operations. Never recursively remove a project or a
+    // user-created directory, even if another process has written there.
+    let recovered=true
+    for(const {relative,prior,original} of applied.reverse()){
+      try{
+        const current=await target(root,relative)
+        if(!prior){
+          if(current)await fs.unlink(current.full)
+        }else{
+          const bytes=original??checkedChunks(await target(result.backup,relative))
+          await atomicWrite(prior.full,bytes,prior.mode)
+        }
+      }catch{recovered=false}
+    }
+    for(const dir of created.reverse())if(await safeDir(dir).catch(()=>false))await fs.rmdir(dir).catch(()=>{})
+    if(!updated){
+      if(await safeDir(root).catch(()=>false))await fs.rmdir(root).catch(()=>{})
+      throw new ProjectError('本机写入失败。请检查空间和路径长度，或使用 ZIP。')
+    }
+    if(!recovered)throw new ProjectError('更新失败，未能完全恢复原文件。请检查权限及 AgentSync 备份。')
+    throw new ProjectError('更新失败，已恢复原文件。请检查空间和文件权限。')
+  }
+}
+
+async function restoreFiles(home,codexHome,body){
   let info
   try{info=parseSnapshot(body)}catch{throw new ProjectError('文件清单或数据校验失败，未写入项目。')}
-  if(info.files.some(f=>/^\.agentsync(?:\/|$)/i.test(f.path)))throw new ProjectError('交接目录重名，请使用 ZIP 恢复。')
-  const root=await newFolder(home,info.name)
-  const written=[],dirs=new Set()
-  try{
-    for(const {path:relative,data} of [...info.files,{path:'.agentsync/HANDOFF.md',data:contextText(info)}]){
-      let dir=root
-      const parts=relative.split('/')
-      const leaf=parts.pop()
-      for(const part of parts){
-        dir=path.join(dir,part)
-        if(!dirs.has(dir)){
-          await ensureDirectory(dir)
-          dirs.add(dir)
-        }
-      }
-      if(!await safeDir(dir))throw new ProjectError('目标目录已变更，已停止写入。')
-      const file=path.join(dir,leaf)
-      const handle=await fs.open(file,'wx',0o600)
-      written.push(file)
-      try{await handle.writeFile(data)}finally{await handle.close()}
+  if(info.files.some(f=>reservedPath(f.path)))throw new ProjectError('交接目录重名，请使用 ZIP 恢复。')
+  async function restore(links,save){
+    const link=links.find(l=>l.id===info.project)
+    const existing=link&&cleanDirectory(link.root,home,codexHome)
+    const updated=Boolean(existing&&await safeDir(existing).catch(()=>false))
+    if(updated&&link.lastIncoming&&Date.parse(info.created)<=Date.parse(link.lastIncoming))
+      throw new ProjectError('这个交接包不比本机上次收到的新，已停止，没有改动任何文件。')
+    const manifest=info.project&&Object.fromEntries(info.files.map(f=>[f.path,sha256(f.data)]))
+    const root=updated?existing:await newFolder(home,'Projects',folderName(info.name))
+    const result={root,registered:false,updated,added:0,changed:0,removed:0,unchanged:0,localEdits:0,backup:null}
+    let plan
+    if(updated){
+      try{plan=await planUpdate(link,info,manifest,result)}
+      catch(e){if(e instanceof ProjectError)throw e;unsafe()}
+    }else{
+      result.added=info.files.length
+      plan=info.files.map(f=>({relative:f.path,data:f.data,prior:null}))
+      plan.push({relative:handoff,data:contextText(info),prior:null})
     }
-    return root
-  }catch{
-    // Only undo this import's creations. Never remove unrelated directory contents.
-    for(const file of written)if(await safeDir(path.dirname(file)).catch(()=>false))await fs.unlink(file).catch(()=>{})
-    for(const dir of [...dirs].reverse())if(await safeDir(dir).catch(()=>false))await fs.rmdir(dir).catch(()=>{})
-    await fs.rmdir(root).catch(()=>{})
-    throw new ProjectError('本机写入失败。请检查空间和路径长度，或使用 ZIP。')
+    return applyPlan(home,link,plan,result,async()=>{
+      if(info.project)await save({id:info.project,root,name:updated?link.name:info.name,manifest,lastIncoming:info.created})
+    })
   }
+  return info.project?withLinks(home,restore):restore([])
 }
 
 export function localReceive({home=os.homedir(),codexHome=path.join(home,'.codex'),driveLookup=findDrive,
@@ -111,12 +225,15 @@ export function localReceive({home=os.homedir(),codexHome=path.join(home,'.codex
       if(writing)throw new ProjectError('项目正在保存，请稍候。')
       writing=true
       try{
-        const root=await restoreFiles(home,payload)
-        let registered=false
+        const result=await restoreFiles(home,codexHome,payload)
         if(action==='restoreCodex'){
-          try{registered=await register({root,catalog:codexHome,tempRoot})===true}catch{}
+          const {root}=result
+          result.registered=await catalogHasRoot(codexHome,root).catch(()=>false)
+          if(!result.registered){
+            try{result.registered=await register({root,catalog:codexHome,tempRoot})===true}catch{}
+          }
         }
-        return {root,registered}
+        return result
       }finally{writing=false}
     }
     throw new ProjectError('未知操作。')

@@ -69,7 +69,12 @@ export function createApp(options){
       const body=Buffer.concat(chunks)
       if(!sessions.has(req.headers['x-agentsync']))return deny()
       const dispatch=['grant','scan','forget','read','save'].includes(action)?session.run:session.receive
-      const value=await dispatch(action,binary?body:JSON.parse(body.toString()))
+      const encoded=req.headers['x-agentsync-label']
+      let label
+      if(action==='save'&&encoded&&encoded.length<=200){
+        try{label=decodeURIComponent(encoded)}catch{}
+      }
+      const value=await dispatch(action,binary?body:JSON.parse(body.toString()),label)
       if(action==='restore'||action==='restoreCodex')value.entry=await session.run('addReceived',value)
       return send(200,value,Buffer.isBuffer(value)?'application/octet-stream':undefined)
     }catch(e){
