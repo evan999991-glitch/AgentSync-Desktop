@@ -1,0 +1,29 @@
+name: 报告问题
+description: 描述出错的步骤和你期望的结果。
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这是公开页面。请使用空白测试项目复现，隐去个人信息。
+        请勿上传口令、交接包、源码、绝对路径或原始日志。安全问题请勿在此公开细节。
+  - type: input
+    id: version
+    attributes:
+      label: 版本和运行环境
+      placeholder: 例如 v0.3.0，Windows 11，Edge，桌面版
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请只描述操作和界面提示。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 期望结果和实际结果
+    validations:
+      required: true

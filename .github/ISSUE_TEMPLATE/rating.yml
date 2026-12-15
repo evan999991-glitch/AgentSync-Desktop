@@ -1,0 +1,39 @@
+name: 体验评分
+description: 给桌面版打 1 到 5 分，告诉我们哪一步可以更简单。
+title: "[评分] AgentSync 桌面版"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢你试用 AgentSync。评分会成为**公开的 GitHub Issue**，你的 GitHub 用户名也会显示。
+        只需选择分数即可提交。请勿粘贴口令、项目路径、源码、聊天记录或交接包。
+  - type: dropdown
+    id: rating
+    attributes:
+      label: 使用体验
+      description: 选一个最接近实际体验的分数。
+      options:
+        - "5 分 · 非常顺手"
+        - "4 分 · 挺好用"
+        - "3 分 · 可以用，还有点费劲"
+        - "2 分 · 遇到不少困难"
+        - "1 分 · 没能完成交接"
+    validations:
+      required: true
+  - type: dropdown
+    id: flow
+    attributes:
+      label: 这次用了什么功能？
+      multiple: true
+      options:
+        - 试用示例
+        - 发送项目
+        - 接收项目
+        - 加入 Codex
+        - Claude Code 交接
+        - 团队协作
+  - type: textarea
+    id: feedback
+    attributes:
+      label: 最希望改进哪一步？
+      placeholder: 例如，接收时希望能按交接编号搜索。

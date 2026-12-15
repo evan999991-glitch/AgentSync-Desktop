@@ -1,0 +1,18 @@
+{
+  "name": "agentsync",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:codex": "node --test test/codex.integration.mjs",
+    "test:ui": "node tools/offline.mjs && node --test test/browser.integration.mjs",
+    "start": "node tools/serve.mjs",
+    "build": "node tools/offline.mjs",
+    "build:site": "node tools/build-site.mjs",
+    "desktop": "node tools/build-native.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

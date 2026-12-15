@@ -1,0 +1,64 @@
+#finder{margin-top:17px}
+.permission{display:flex;align-items:center;gap:14px;border-radius:16px;padding:19px 17px;background:linear-gradient(112deg,#ecf4ff,#f6faff);border:1px solid #d3e4ff;box-shadow:inset 0 1px 0 #ffffffad}
+.projectMark{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border:1px solid #fff;border-radius:13px;background:linear-gradient(145deg,#fff,#f0f7ff);color:var(--blue);box-shadow:0 5px 10px -5px #0053d942,0 0 0 1px #195ca712}
+.projectMark svg,#projectRows svg{width:23px;height:23px}
+.projectCopy{min-width:0;flex:1;overflow-wrap:anywhere}
+.projectCopy strong{display:block;line-height:1.45;font-weight:650;font-size:15px;letter-spacing:-.02em}
+.projectCopy small{display:block;margin-top:4px;color:#516681;line-height:1.65}
+#browse{color:var(--blue-ink);border-color:#c6dbff;padding:0 16px;min-height:39px;box-shadow:0 1px 2px #23579f12,0 5px 9px -5px #23579f24}
+#browse:hover{background:#fff;border-color:#80acff;box-shadow:0 0 0 3px #006dff0b}
+.finderLinks{margin:8px 1px 0}
+.finderLinks button{font-size:12.5px;min-height:26px}
+#manual{color:var(--blue-ink)}
+#finderError,#projectMessage.error{color:var(--danger);font-size:13px}
+#dismiss{width:32px;height:32px;border-radius:10px;color:var(--muted);background:var(--mist)}
+#projectSearch{margin:14px 0}
+#projectRows{max-height:50dvh;scrollbar-width:thin;padding:3px 5px 4px}
+#projectRows h3{font-size:12px;font-weight:550;letter-spacing:.02em;color:var(--muted);margin:8px 0}
+#projectRows button{display:flex;gap:12px;align-items:center;text-align:left;justify-content:flex-start;width:100%;border-bottom:1px solid var(--line);padding:12px 8px;border-radius:8px;white-space:normal}
+#projectRows button:hover{background:var(--blue-wash)}
+#projectRows i{color:var(--blue);flex:none}
+#projectRows strong{font-size:14px}
+#projectRows small{font-size:12px;line-height:1.5;display:block;overflow-wrap:anywhere;font-family:var(--mono);font-weight:400}
+#saveTip,#status{overflow-wrap:anywhere}
+#pass[type=text]{font:13px var(--mono)}
+#readyText{overflow-wrap:anywhere}
+#projectRows button span{min-width:0;overflow-wrap:anywhere}
+#passTip.generated{color:#874615;background:#fff5df;border-radius:9px;padding:9px 12px;font-weight:600}
+#copyPass{margin-top:6px}
+#saveTip.auto{color:var(--blue-ink)}
+#projectMessage{min-height:1.6em}
+#finderHint{white-space:pre-line}
+#receipt{font-size:13px;line-height:1.65;margin-top:10px;color:var(--blue-ink)}
+#ready .outline{margin-top:10px}
+#inbox{margin-top:16px}
+#findPacks{color:var(--blue-ink);border-color:#c6dbff}
+#inbox:not([hidden]) + #loadPack{min-height:72px;white-space:normal;padding:14px}
+#inbox:not([hidden]) + #loadPack i,#inbox:not([hidden]) + #loadPack span{display:none}
+#inbox:not([hidden]) + #loadPack strong{font-size:14px}
+#incomingList{min-width:0;font-size:13px}
+#installed{margin-top:12px}
+#installedName{display:block;color:var(--ink);overflow-wrap:anywhere}
+#installedPath{margin:6px 0;font:12px/1.6 var(--mono);overflow-wrap:anywhere;user-select:all}
+#openCodex{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:14px}
+#continuePanel .outline{margin-top:18px}
+#continuePanel button{white-space:normal}
+.finderLinks{flex-wrap:wrap}
+@media(max-width:1040px){
+  .permission{flex-wrap:wrap;gap:12px}
+  .projectCopy{flex-basis:calc(100% - 60px)}
+  #browse,#findPacks{width:100%}
+}
+@media(max-width:520px){
+  .permission{padding:15px}
+  .projectMark{flex-basis:36px;width:36px;height:36px;border-radius:11px}
+  .projectCopy strong{font-size:14px}
+  .projectCopy{flex-basis:calc(100% - 50px)}
+  #projectRows button{padding:12px 4px}
+  #inbox:not([hidden]) + #loadPack{min-height:42px;padding:7px}
+  #inbox:has(#incoming:not([hidden])) .projectCopy small{display:none}
+  #inbox:has(#incoming:not([hidden])) .permission{gap:8px;padding:10px}
+  #inbox:has(#incoming:not([hidden])) .projectMark{display:none}
+  #inbox:has(#incoming:not([hidden])) #findPacks{width:auto}
+  #inbox:has(#incoming:not([hidden])) .projectCopy{flex-basis:120px}
+}

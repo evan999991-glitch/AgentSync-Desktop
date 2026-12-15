@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>AgentSync v0.3.0 · 两台 Windows 电脑之间互传项目</title>
+<link rel="icon" href="emblem.svg">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="projects.css">
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="dialogs.css">
+<link rel="stylesheet" href="desktop.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header><nav class="wrap" aria-label="工作台">
+<a class="brand" href="#top"><img src="emblem.svg" alt="">AgentSync</a>
+<span class="deskOnly navLabel">工作台</span>
+<div class="tabs" role="group" aria-label="交接方向">
+<span class="slider" aria-hidden="true"></span>
+<button id="newTab" aria-pressed="true"><i data-icon="send"></i>发送项目</button>
+<button id="openTab" aria-pressed="false"><i data-icon="open"></i>接收项目</button>
+</div>
+<div class="deskOnly links">
+<span class="navLabel">社区</span>
+<a id="repoLink" target="_blank" rel="noopener noreferrer"><i data-icon="star"></i>GitHub 项目<i data-icon="external"></i></a>
+<a id="ratingLink" target="_blank" rel="noopener noreferrer"><i data-icon="message"></i>评分与反馈<i data-icon="external"></i></a>
+</div>
+<div class="utilities">
+<button class="help" id="guide" aria-label="使用指南" title="使用指南"><i data-icon="help"></i><span>使用指南</span></button>
+<button id="motionToggle" aria-pressed="true" aria-label="动效" title="暂停动效"><span class="equalizer" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span><span class="deskOnly">界面动效</span><span class="deskOnly switch" aria-hidden="true"></span></button>
+</div>
+</nav></header>
+<div class="deskOnly bar"><span><i data-icon="monitor"></i><span id="edition">桌面版</span></span><i data-icon="right"></i><b id="direction">发送项目</b><span class="localState" id="localState">尚未授权</span></div>
+<main class="wrap">
+<section class="intro">
+<div class="scene" aria-hidden="true">
+<div class="air"><svg id="fibers" viewBox="0 0 1600 400" preserveAspectRatio="none"></svg></div>
+<div class="sculpture no-gpu"><canvas id="ribbon"></canvas><img class="still" src="emblem.svg" alt=""></div>
+</div>
+<div class="heroCopy">
+<h1 id="title">换台电脑，接着做<span>。</span></h1>
+<p id="subtitle">Windows 电脑 A ⇄ B 互传项目和进度，B 改完再发回 A。</p></div>
+</section>
+<noscript>需启用 JavaScript 才能在本机加密和解密。</noscript>
+<div id="create" class="workspace">
+<section class="panel" id="sourcePanel">
+<div class="line" id="sourceHead" hidden><h2>发送给谁？</h2><button class="subtle" id="fold">收起设置<i data-icon="chevron"></i></button></div>
+<div id="selected" hidden>
+<img class="folderArt" src="glass-folder.svg" alt="">
+<div class="projectCopy"><strong id="projectName"></strong><small id="projectStats"></small>
+<button class="link" id="review">查看文件</button></div>
+<div class="projectActions"><button id="switchProject" class="outline">更换</button><button id="clear" class="subtle">清除</button></div>
+</div>
+<div class="deskOnly" id="fileSummary" hidden>
+<div class="line"><strong>已选文件</strong><span id="listCount"></span></div>
+<ul id="fileRows"></ul></div>
+<div id="finder" hidden>
+<div class="permission">
+<img class="folderArt" src="glass-folder.svg" alt="">
+<div class="projectCopy"><strong id="finderTitle">允许读取本机 Codex 项目列表吗？</strong>
+<small id="finderHint">只列出项目并查找 Drive 目录，点 Go 才读取所选文件。</small></div>
+<button class="capsule" id="browse"><span id="browseText">允许并选择</span><i data-icon="arrow"></i></button>
+</div>
+</div>
+<div id="finderError" role="alert"></div>
+<div class="drop" id="drop">
+<img class="folderArt" src="glass-folder.svg" alt="">
+<strong id="dropTitle">将项目文件夹拖到这里</strong>
+<div id="stats">最多 1,500 个文件，合计 64 MiB</div>
+<div class="actions"><button class="outline" id="folderBtn">选择文件夹</button><button id="filesBtn" class="link">选择文件</button></div>
+</div>
+<input type="file" id="folder" webkitdirectory multiple hidden><input type="file" id="files" multiple hidden>
+<div class="sourceTools">
+<button id="manual" hidden aria-expanded="false" aria-controls="drop"><i data-icon="plus"></i><span id="manualText">手动添加</span></button>
+<button id="setup" aria-controls="settings"><i data-icon="tune"></i>团队与设置</button>
+<button id="sample"><i data-icon="spark"></i>试用示例</button>
+<button id="revoke" hidden>断开授权</button>
+</div>
+</section>
+<section class="panel" id="settings" hidden>
+<h2 class="deskOnly" id="taskTitle">保存位置</h2>
+<div id="delivery">
+<div class="selectbox"><i id="driveIcon" data-icon="drive"></i><select id="destination" aria-label="保存位置"><option id="trialTarget" value="trial" disabled hidden>在本页体验接收</option><option id="autoDrive" value="auto" disabled hidden>Google Drive · 自动保存</option><option value="disk" selected>下载到本机</option><option id="pickDrive" value="drive">自选保存位置</option></select><i data-icon="chevron"></i></div>
+<p class="tip" id="saveTip"></p>
+</div>
+<div class="hint" id="teamNotice" hidden><i data-icon="team"></i>团队协作 · 只发送勾选的文件和说明，不含对话。</div>
+<button id="optionsToggle" aria-controls="options" aria-expanded="false">
+<i data-icon="tune"></i>更多选项<small id="optionsSummary"></small><i data-icon="chevron"></i>
+</button>
+<div id="options" hidden>
+<div id="modePicker">
+<div class="segment" role="group" aria-label="交接模式"><span class="slider" aria-hidden="true"></span><button id="personal" aria-pressed="true"><i data-icon="user"></i>个人换机</button><button id="team" aria-pressed="false"><i data-icon="team"></i>团队协作</button></div>
+<p class="tip" id="scopeNote">用同一口令在另一台电脑解密。</p>
+</div>
+<label for="name">项目名称</label><input id="name" placeholder="例如 My project" maxlength="100" autocomplete="off">
+<div id="extras">
+<div class="line section"><label for="note">交接说明</label><small id="noteCount">0 / 32000</small></div>
+<textarea id="note" rows="3" maxlength="32000" placeholder="可选，写下进度和下一步要做的事。"></textarea>
+<div class="transcript" id="transcript">
+<i data-icon="message"></i><div><strong>AI 对话节选</strong><small id="logHint">可选 · 只加入你勾选的消息</small></div>
+<button id="importLog" class="outline">选择对话文件</button><button id="removeLog" aria-label="移除对话" hidden><i data-icon="x"></i></button>
+</div>
+<input type="file" id="log" accept=".jsonl,.ndjson,.txt" hidden>
+</div>
+</div>
+<div id="keyArea" hidden>
+<div class="line"><label for="pass">加密口令</label><button id="generate" class="link">生成随机口令</button></div>
+<div class="secret"><input id="pass" type="password" minlength="12" maxlength="512" autocomplete="new-password" placeholder="留空自动生成，或输入至少 12 个字符"><button id="eye" aria-label="显示口令"><i data-icon="eye"></i></button></div>
+<p class="tip" id="passTip" role="status">请单独保存口令，遗失后无法找回。</p>
+<button id="copyPass" class="primary" hidden>复制口令</button>
+</div>
+<button id="make" class="primary"><i data-icon="lock"></i><span id="goLabel">创建加密交接包</span></button>
+<p class="tip" id="keyNote"></p>
+<div id="ready" hidden aria-live="polite">
+<div class="success"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7" pathLength="1"/></svg><p id="readyText"></p></div>
+<div id="demoPreview" hidden>
+<h2 id="demoName"></h2><p id="demoNote"></p>
+<details><summary id="demoCount"></summary><pre id="demoFiles"></pre></details>
+<p class="tip">实际换机时，在另一台电脑打开「接收项目」，用口令解密，点「保存并加入 Codex」即可。</p>
+</div>
+<div id="receipt" hidden>
+<div class="line"><strong>交接编号</strong><code id="receiptCode"></code></div>
+<p>同步完成后，在另一台电脑点「接收项目 → 允许并查找」，核对编号并输入口令。</p>
+</div>
+<button class="primary" id="save">保存加密包</button><button class="link full" id="fallback">改用浏览器下载</button></div>
+<div class="feedback" id="status" role="status"></div>
+<div id="finishActions" hidden><button class="primary" id="finish">完成并清空</button><button class="link full" id="editAgain">返回修改</button></div>
+</section></div>
+<div id="restore" class="workspace" hidden>
+<section class="panel" id="receivePanel">
+<h2 id="manualReceive">打开交接包</h2>
+<div id="inbox" hidden>
+<div class="permission">
+<div class="projectMark"><i data-icon="drive"></i></div>
+<div class="projectCopy"><strong>从 Google Drive 接收</strong>
+<small>找到已同步的交接包，点解密才读取内容。</small></div>
+<button class="capsule" id="findPacks"><span id="findText">允许并查找</span><i data-icon="arrow"></i></button>
+</div>
+<div id="incoming" hidden>
+<label for="incomingList">核对交接编号</label>
+<select id="incomingList"></select>
+<div class="line finderLinks"><small>最新的交接包排在最前面</small><button id="closeInbox" class="subtle">关闭列表</button></div>
+</div>
+<div id="inboxStatus" class="feedback" role="status"></div>
+</div>
+<button id="loadPack" class="drop full"><i class="drop-icon" data-icon="open"></i><strong id="fileTitle">选择或拖入 .agsync 文件</strong><span>可以从 Google Drive 文件夹或下载目录中选择</span></button>
+<input id="pack" type="file" accept=".agsync" hidden>
+<div id="unlockFields" hidden>
+<label for="unlock">解密口令</label><input type="password" autocomplete="off" id="unlock" placeholder="输入创建交接包时的口令" maxlength="512">
+<button class="primary" id="decrypt"><i data-icon="lock"></i>解密并预览</button>
+<button class="link full" id="backToInbox" hidden>返回选择其他来源</button>
+</div>
+<div role="status" class="feedback" id="restoreStatus"></div>
+</section>
+<details id="steps"><summary>如何在另一台电脑继续？</summary>
+<ol><li id="receiveStep">从自己的同步目录或团队共享文件夹取回加密包。</li><li>输入口令，在本机检查清单和交接说明。</li><li id="saveStep">把 ZIP 解压到新目录，打开项目，让 Codex 或 Claude Code 阅读 HANDOFF.md。</li></ol>
+<p class="tip">请先核对来源，再决定是否运行代码。不会自动写入任何 AI 工具的历史记录。</p></details>
+<section class="panel result" id="result" hidden><h2 id="restoredName"></h2><p class="tip" id="restoredStats"></p>
+<details id="contextPreview" open><summary>交接说明及对话</summary><pre id="preview"></pre></details>
+<details><summary>文件清单</summary><div class="scroll" id="outFiles"></div></details>
+</section>
+<aside class="panel" id="continuePanel" hidden>
+<div id="install" hidden>
+<p class="tip">保存到主目录下的 AgentSync / Projects。同名项目自动编号，不会覆盖原文件。</p>
+<button class="primary" id="addCodex"><i data-icon="folder"></i>保存并加入 Codex</button>
+<p class="tip">通过本机 Codex 的实验性接口添加项目，不会运行代码。</p>
+</div>
+<div class="feedback" id="installStatus" role="status"></div>
+<div id="installed" hidden>
+<strong id="installedName"></strong>
+<p id="installedPath"></p>
+<button class="link" id="copyPath">复制文件夹路径</button>
+<a class="primary" id="openCodex" rel="noreferrer">在 Codex 中打开</a>
+<p class="tip" id="openHint"></p>
+<p class="tip">需要交接背景时，请让 Codex 或 Claude Code 阅读项目中的 .agentsync/HANDOFF.md。</p>
+</div>
+<details id="alternatives"><summary>其他保存方式</summary>
+<button class="outline full" id="onlyFiles">仅保存文件，供 Claude Code 等工具使用</button>
+<button id="unzip" class="primary">下载解密后的 ZIP</button>
+<p class="tip">ZIP 是明文，请在新目录中解压。</p></details>
+<button id="forget" class="link full">清除解密内容并返回</button></aside>
+</div>
+</main>
+<footer class="wrap"><span><i data-icon="shield"></i>本机处理 · AES-256-GCM 加密</span><span>AgentSync &nbsp; / &nbsp; v0.3.0</span></footer>
+<dialog id="library" aria-labelledby="libraryTitle">
+<div class="line"><h2 id="libraryTitle">选择 Codex 项目</h2><button aria-label="关闭项目列表" id="dismiss"><i data-icon="x"></i></button></div>
+<input id="projectSearch" type="search" placeholder="搜索项目名称或路径" aria-label="搜索项目名称或路径" autocomplete="off" autofocus>
+<div id="projectRows" class="scroll"></div>
+<p class="tip" id="projectMessage" role="status"></p>
+</dialog>
+<dialog id="modal" aria-labelledby="modalTitle"><div class="line"><h2 id="modalTitle"></h2><button aria-label="关闭" id="close"><i data-icon="x"></i></button></div>
+<div id="help" hidden>
+<h3>先试一下</h3><p>点「试用示例 → Go」，在本页体验发送和接收。无需授权、填写口令或选文件夹。右上角的波形按钮可以暂停动效。</p>
+<h3>两台电脑怎么来回传？</h3><p>笔记本、台式机都运行同一个 AgentSync。电脑 A 发送，电脑 B 接收并继续改。改完在 B 上选刚恢复的新项目点 Go，再在 A 上接收。每次都是一份新快照，不是实时同步。接收总是新建目录，不会覆盖或合并原来的文件。</p>
+<h3>电脑 A 怎么发？</h3><p>点「允许并选择」，搜索项目，核对文件和保存位置，点 Go。没有找到项目时，选「手动添加」。口令会自动生成，请立即单独保存，遗失无法找回。</p>
+<p>识别到唯一的 Drive 目录时，个人模式下选中的本机项目会自动保存到 AgentSync / Personal。请在 Drive 客户端确认同步进度。没有 Drive 时，把下载的 .agsync 文件传到另一台电脑。</p>
+<h3>电脑 B 怎么接收？</h3><p>点「接收项目 → 允许并查找」，核对编号，或手动选择交接包。输入口令，解密检查后点「保存并加入 Codex」。文件会保存在用户主目录下的 AgentSync / Projects，重名时自动编号。</p>
+<p>侧栏没有刷新时点「在 Codex 中打开」，或重开 Codex。用 Claude Code 时，请选「其他保存方式 → 仅保存文件」。独立 HTML 版支持手动添加、解密和导出 ZIP。</p>
+<h3>想带上进度或交给队友？</h3><p>在「更多选项」里写说明、改名称或设置口令。个人模式可导入 Codex 或 Claude Code 的 JSONL，逐条勾选对话。接收后让 AI 先读 .agentsync/HANDOFF.md。</p>
+<p>点「团队与设置 → 团队协作」，逐项勾选文件。团队包不含对话。只向指定的人分享加密包，口令通过其他安全渠道单独发送。</p>
+<h3>请留意</h3><p>本机版授权后列出项目，点 Go 才读取所选项目文件。分享前请自行检查敏感内容。每次发送都是一份快照，不会自动更新或还原聊天窗口。关闭页面会丢失未保存的内容。</p>
+<h3>使用手册与反馈</h3><p><a id="manualLink" target="_blank" rel="noopener noreferrer">查看完整手册</a> · <a id="feedbackLink" target="_blank" rel="noopener noreferrer">给桌面版评分</a> · <a id="bugLink" target="_blank" rel="noopener noreferrer">报告问题</a></p>
+<p>链接在 GitHub 打开，评分与留言会公开。请勿提交口令、交接包、文件路径或聊天记录。</p></div>
+<div id="chooser" hidden><p class="tip" id="chooseHint"></p><div class="line"><input type="search" placeholder="筛选…" id="search"><button class="link" id="none">取消全选</button></div>
+<div id="choices" class="scroll"></div><div class="line"><span id="number"></span><button class="primary" id="apply">确认选择</button></div></div>
+</dialog>
+</body></html>

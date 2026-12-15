@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="在两台 Windows 电脑之间（笔记本 ⇄ 台式机）加密互传项目快照和交接进度：A 发给 B，B 改完再发回 A。不是实时同步，每次都是新快照，不覆盖已有文件。兼容 Codex 与 Claude Code。">
+<title>AgentSync · 两台 Windows 电脑之间互传项目</title>
+<link rel="icon" href="emblem.svg">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<header><nav class="wrap" aria-label="导航">
+<a class="brand" href="#top"><img alt="" src="emblem.svg" width="42" height="42">AgentSync</a>
+<a href="#start">快速上手</a>
+<a href="https://github.com/evan999991-glitch/AgentSync-Desktop/blob/main/GUIDE.md">使用手册</a>
+<a href="https://github.com/evan999991-glitch/AgentSync-Desktop/issues/new?template=rating.yml">评分与反馈</a>
+<a class="star" href="https://github.com/evan999991-glitch/AgentSync-Desktop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.12 6.32L22 9.34l-5 4.86 1.2 6.89L12 17.83l-6.2 3.26L7 14.2 2 9.34l6.88-1.02Z"/></svg>GitHub</a>
+</nav></header>
+<main class="wrap">
+<section class="hero" id="top">
+<div class="copy">
+<p class="version">AgentSync <span>v0.3.0</span> · Windows 桌面版 · 笔记本 ⇄ 台式机</p>
+<h1>Windows 电脑<br>A ⇄ B，接着做<span>。</span></h1>
+<p class="lead">在两台 Windows 电脑之间加密互传项目、进度和下一步。<br>A 发给 B，B 改完选新项目再发回 A。<br>每次都是新快照，不实时同步，不覆盖已有文件。</p>
+<div class="buttons">
+<a class="primary" id="download" href="https://github.com/evan999991-glitch/AgentSync-Desktop/releases/download/v0.3.0/AgentSync-v0.3.0-Windows-x64.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5M12 3v12m-5-5 5 5 5-5"/></svg>下载 Windows 版</a>
+<a class="example" href="#demo" id="try">试用示例 <span aria-hidden="true">↘</span></a>
+</div>
+<p class="platform">Windows x64 · 免安装 ZIP · 未签名 · 兼容 Codex 与 Claude Code　<a href="https://github.com/evan999991-glitch/AgentSync-Desktop/releases/tag/v0.3.0">版本与校验</a></p>
+</div>
+<div class="scene">
+<div class="sculpture no-gpu"><canvas id="ribbon" aria-hidden="true"></canvas><img src="emblem.svg" alt=""></div>
+<button id="animation" type="button" aria-label="暂停动效" title="暂停动效"><span></span><span></span><span></span><span></span><span></span></button>
+</div>
+</section>
+<section id="demo" aria-labelledby="demoHeading">
+<div class="demoBar"><span><img src="emblem.svg" alt="" width="28" height="28">AgentSync</span><span>桌面版演示</span><span>仅使用内置示例</span></div>
+<div class="transfer">
+<div class="project">
+<div class="projectHeading"><img src="glass-folder.svg" width="70" height="70" alt=""><div><h2>Sky Notes</h2><p>天气卡片 · 3 个示例文件</p></div></div>
+<ul><li>index.html<small>页面</small></li><li>README.md<small>说明</small></li><li>sky.css<small>样式</small></li></ul>
+</div>
+<div class="trial" aria-live="polite">
+<h2 id="demoHeading">体验一次项目交接</h2>
+<p id="demoText">点 Go 在这页加密、解密示例，看看接收方会拿到什么。全程无需授权，不读电脑文件，也不会写入网盘。</p>
+<button class="primary" id="go" hidden>Go · 体验发送与接收</button>
+<a id="demoHelp" href="https://github.com/evan999991-glitch/AgentSync-Desktop/blob/main/GUIDE.md">查看桌面版使用手册 →</a>
+</div>
+</div>
+</section>
+<section id="start" aria-labelledby="startHeading">
+<h2 id="startHeading">电脑 A 和电脑 B，四步来回交接。</h2>
+<p>两台 Windows 电脑都解压同一个 ZIP，双击 <code>AgentSync.exe</code>。在自动打开的本机网页上操作，使用期间请保留程序窗口。</p>
+<ol>
+<li><h3>电脑 A 选项目</h3><p>点「允许并选择」，搜索本机 Codex 项目。「查看文件」能排除不需要的内容，「更多选项」里可以写进度。</p></li>
+<li><h3>加密发送</h3><p>确认保存位置再点 Go。个人模式识别到唯一的 Drive 目录时自动写入，否则默认下载加密包。请单独保存口令。</p></li>
+<li><h3>电脑 B 接收</h3><p>等 Drive 同步完成，或用 U 盘、网盘、局域网共享拿到 <code>.agsync</code>。点「接收项目」，解密预览后点「保存并加入 Codex」，或仅保存文件。</p></li>
+<li><h3>改完再发回 A</h3><p>在电脑 B 继续改。改完回到「发送」，选刚才恢复的新项目点 Go。电脑 A 接收时同样新建一个目录，原来的文件保留不动。</p></li>
+</ol>
+<a class="more" href="https://github.com/evan999991-glitch/AgentSync-Desktop/blob/main/GUIDE.md">查看手册和常见问题 →</a>
+</section>
+<section class="questions" aria-label="常见问题">
+<h2>开始前，先了解这些。</h2>
+<details open><summary>是实时同步吗？两台电脑会互相覆盖吗？</summary><p>不是实时同步。每次点 Go 都生成一份加密快照，需要你手动在另一台电脑接收。接收时总是新建目录，同名自动编号，不会覆盖或合并已有文件。想比较两边差异或合并改动，请用 Git。</p></details>
+<details><summary>电脑 B 改完，怎么发回电脑 A？</summary><p>在电脑 B 的「发送」里选刚才恢复出来的项目（在用户主目录的 <code>AgentSync\Projects</code> 下），写上这次改了什么，点 Go。电脑 A 照常「接收项目」即可。两台电脑角色可以随时互换，笔记本和台式机都一样。</p></details>
+<details><summary>另一台电脑会自动出现这个项目吗？</summary><p>需要在接收端用口令解密并确认导入。桌面版创建新的项目目录，尝试登记到兼容版本的 Codex。每次交接都是一份独立快照，不会双向同步或自动合并。</p></details>
+<details><summary>能带走原来的聊天和工作进度吗？</summary><p>个人模式可手写说明或导入 JSONL，逐条选择对话。交接内容写入项目中的 <code>.agentsync/HANDOFF.md</code>，不会复制原来的聊天窗口。团队模式只交接手写说明和逐项勾选的文件。</p></details>
+<details><summary>文件会传到哪里？</summary><p>本页面只有示例。桌面版在本机加密，保存到你确认的同步目录或下载位置。Drive 由自己的客户端同步。请人工检查敏感文件，口令遗失无法恢复。</p></details>
+<details><summary>没有 Google Drive，或者用 Mac 怎么办？</summary><p>可以用 U 盘、邮件附件或局域网共享传递 <code>.agsync</code>。ZIP 内的独立 HTML 可手动选文件、解密和导出 ZIP。macOS 只能从源码启动，尚未实测。每个交接包最多 1,500 个文件、共 64 MiB。</p></details>
+</section>
+<section class="feedback"><div><h2>这次换机顺手吗？</h2><p>登录 GitHub 可给 1 到 5 分，或在仓库点 Star。评分和留言会公开，请不要提交真实项目、路径和口令。</p></div>
+<a class="primary" href="https://github.com/evan999991-glitch/AgentSync-Desktop/issues/new?template=rating.yml">评分与反馈 ↗</a></section>
+</main>
+<footer class="wrap"><span>AgentSync · v0.3.0</span><a href="https://github.com/evan999991-glitch/AgentSync-Desktop">GitHub</a><a href="https://github.com/evan999991-glitch/AgentSync-Desktop/issues/new?template=bug.yml">报告问题</a><a href="https://github.com/evan999991-glitch/AgentSync-Desktop/blob/main/GUIDE.md">使用手册</a></footer>
+</body>
+</html>
