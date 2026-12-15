@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" fill="none">
+<defs>
+<linearGradient id="em-ice" x1="14" y1="10" x2="30" y2="26" gradientUnits="userSpaceOnUse"><stop stop-color="#a9e4ff"/><stop offset=".38" stop-color="#5b8dff"/><stop offset=".78" stop-color="#315ff5"/><stop offset="1" stop-color="#7a5cff"/></linearGradient>
+<linearGradient id="em-ink" x1="6" y1="10" x2="22" y2="26" gradientUnits="userSpaceOnUse"><stop stop-color="#2a3a78"/><stop offset=".5" stop-color="#161d36"/><stop offset="1" stop-color="#0d111d"/></linearGradient>
+<linearGradient id="em-gloss" x1="0" y1="10" x2="0" y2="19" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="em-sheen" x1="0" y1="10" x2="0" y2="18" gradientUnits="userSpaceOnUse"><stop stop-color="#9fb4ff" stop-opacity=".7"/><stop offset="1" stop-color="#9fb4ff" stop-opacity="0"/></linearGradient>
+<radialGradient id="em-glow" cx="18" cy="19" r="13" gradientUnits="userSpaceOnUse"><stop stop-color="#8b6cff" stop-opacity=".3"/><stop offset=".55" stop-color="#5b7cff" stop-opacity=".1"/><stop offset="1" stop-color="#5b7cff" stop-opacity="0"/></radialGradient>
+<clipPath id="em-bottom"><circle cx="18" cy="25.5" r="4.6"/></clipPath>
+<rect id="em-a" x="6" y="10" width="16" height="16" rx="6.5"/>
+<rect id="em-b" x="14" y="10" width="16" height="16" rx="6.5"/>
+</defs>
+<circle cx="18" cy="19" r="13" fill="url(#em-glow)"/>
+<g transform="translate(18 18) rotate(-15) scale(1.1) translate(-18 -18)" stroke-width="4.5">
+<use href="#em-a" stroke="url(#em-ink)"/>
+<use href="#em-a" stroke="url(#em-sheen)" stroke-width="1.1" transform="translate(-.35 -.55)"/>
+<use href="#em-b" stroke="url(#em-ice)"/>
+<use href="#em-b" stroke="url(#em-gloss)" stroke-width="1.2" transform="translate(-.3 -.6)"/>
+<g clip-path="url(#em-bottom)"><use href="#em-a" stroke="url(#em-ink)"/></g>
+</g>
+</svg>
