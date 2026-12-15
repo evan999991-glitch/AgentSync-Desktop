@@ -101,7 +101,7 @@ npm start
 
 ## 许可
 
-仓库暂未选定开源许可证，欢迎阅读、试用、评分和反馈。Windows 发行包内置 Node.js 26.3.1，其许可声明随 ZIP 中的 `LICENSE` 一并提供。
+AgentSync 源码以 [MIT License](LICENSE) 开源，欢迎使用、修改和分发。Windows 发行包内置 Node.js 26.3.1，ZIP 中的 `LICENSE` 是 Node.js 及其组件的许可声明。
 
 ## English
 
